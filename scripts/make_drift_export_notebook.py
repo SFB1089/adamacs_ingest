@@ -47,6 +47,7 @@ the fix and says so:
 | running speed | 2.5-s box **ahead** of each sample, deg/s | 2.5-s box **centred** on each sample, cm/s |
 | behaviour window | stimulus frames `[on, on+n)` | the response window `[on+3, on+3+n)` (settable) |
 | ROI QC | none | flag `roi_qc_rejected` per neuron (no neuron is dropped) |
+| behaviour and pupil statistics | per recording | **pooled per animal**, identical in every recording; columns 0–2 stored centred (section 10) |
 
 **Who this is for.** People who know Python and the drift model, but not our database. Every query is plain
 DataJoint (restrict `&`, join `*`, `fetch`), and every table is introduced where it is first used.
@@ -465,16 +466,18 @@ print(f"{src0}: {int((gid0 >= 0).sum())} of {len(gid0)} neurons have a cell_inde
 md(r"""
 ## 8. Behaviour
 
-The behaviour vector of a trial has 24 columns, in Leon's order (the model reads columns 0–2):
+The behaviour vector of a trial has 24 columns, in Leon's order. These are exactly the 24 columns the drift-models
+standard model reads (`canonical_v2.json`, since 2026-10-18), packed together: in release v1.5's 1,027-column layout
+they sat at 0–12, 503–512 and 1003. On this export set `behavior_components` to 0–23 (section 10).
 
-| column | name | unit | source table |
-|---|---|---|---|
-| 0 | `running_speed` | cm/s | `behavior.TreadmillRecording.Channel` (`wheel_pos`) |
-| 1 | `pupil_size` | camera px | `pupil_tracking.PupilEllipseFitting` set 12 (`diameter`) |
-| 2 | `pupil_size_derivative` | px per camera frame | the same, frame-to-frame difference |
-| 3–12 | `face_movie_SVD_component_0` … `_9` | a.u. | `facemap.FacialSignal.Trace.mov_svd` |
-| 13–22 | `face_motion_SVD_component_0` … `_9` | a.u. | `facemap.FacialSignal.Trace.mot_svd` |
-| 23 | `face_motion_energy` | a.u. | `facemap.FacialSignal.Trace.motion_energy` |
+| column | name | unit | source table | v1.5 column |
+|---|---|---|---|---|
+| 0 | `running_speed` | cm/s | `behavior.TreadmillRecording.Channel` (`wheel_pos`) | 0 |
+| 1 | `pupil_size` | camera px | `pupil_tracking.PupilEllipseFitting` set 12 (`diameter`) | 1 |
+| 2 | `pupil_size_derivative` | px per camera frame | the same, frame-to-frame difference | 2 |
+| 3–12 | `face_movie_SVD_component_0` … `_9` | a.u. | `facemap.FacialSignal.Trace.mov_svd` | 3–12 |
+| 13–22 | `face_motion_SVD_component_0` … `_9` | a.u. | `facemap.FacialSignal.Trace.mot_svd` | 503–512 |
+| 23 | `face_motion_energy` | a.u. | `facemap.FacialSignal.Trace.motion_energy` | 1003 |
 
 `pupil_center` holds the **pupil–glint vector** (x, y) in camera px, which the model uses for gaze.
 
@@ -487,8 +490,9 @@ response describe the same moments. Leon used `[on, on+n)`; set `BEHAVIOR_OFFSET
 
 `wheel_pos` is the wheel's angle sensor (a voltage). Angle = `(raw − min) / max × 360`°, unwrapped. Speed = the time
 derivative (on a 100 Hz copy) × 59.84 cm / 360° (the wheel circumference), smoothed with a **2.5-s box centred** on
-each sample, read at each 2P frame time. Leon used the same 2.5-s box but placed it ahead of each sample, which
-delays running by 1.25 s, and reported deg/s (6.0× our cm/s).
+each sample, read at each 2P frame time. Leon used the same 2.5-s box but placed it ahead of each sample: the value
+at *t* is the mean of the next 2.5 s, so his running looks 1.25 s into the future (it leads the raw speed by 1.25 s;
+notebook 25 reproduces his values this way at r = 1.000). He reported deg/s (6.0× our cm/s).
 """)
 
 code(r"""
@@ -752,10 +756,38 @@ else:
 md(r"""
 ## 10. Statistics and the folder tree
 
-The data loader normalises with per-recording statistics (`max`, `mean`, `median`, `min`, `std`), stored in two
-flavours as in Leon's export: `all` (every 2P frame of the recording) and `stimulus_frame` (only frames inside the
-trial windows). Responses use the activity trace; behaviour and pupil use their 2P-frame series. Image statistics are
-over the pixels of the shown images.
+The data loader normalises with the statistics files (`max`, `mean`, `median`, `min`, `std`), stored in two flavours
+as in Leon's export: `all` and `stimulus_frame`. It divides by `std.npy` and subtracts no mean.
+
+**Responses and images: per recording**, as in Leon's export. Responses use the activity trace (`all`: every 2P frame;
+`stimulus_frame`: frames inside the response windows); image statistics are over the pixels of the shown images.
+
+**Behaviour and pupil: pooled per animal, identical in every recording**, as in release v1.5 (`DATASET.md` §2.5,
+§2.10). Per-recording statistics would rescale every day to unit spread and erase the day-to-day differences in
+running, arousal and gaze that the drift analysis has to attribute; drift-models' `make_pooledcentered_tree.py`
+refuses a tree with them. `pooled_statistics` (below) computes, over all trials of all exported recordings of the
+animal (train, validation and test):
+
+| data | columns | stored as | scale (`std.npy`) | `mean.npy` |
+|---|---|---|---|---|
+| behaviour | 0 running | **minus the pooled median** (physical = stored + `centre` in `data/behavior/header.json`) | SD | mean of the stored values |
+| behaviour | 1–2 pupil size, derivative | minus the pooled median | 1.4826·MAD | mean of the stored values |
+| behaviour | 3–23 FaceMap | raw | SD | pooled mean (`make_pooledcentered_tree.py` subtracts it) |
+| `pupil_center` | x, y | raw (physical) | 1.4826·MAD | pooled median (the centre) |
+
+1.4826·MAD is robust to the heavy tails of the pupil traces (residual fit failures, blinks); where it is below
+0.1 × SD the SD is used. Running uses the SD because its MAD is ≈ 0 (the mice stand still on most trials). Both
+flavours, `all` and `stimulus_frame`, hold the same pooled values. The per-recording statistics of the 2P-frame series
+are kept for reference in `meta/export/statistics_per_recording.npz` (keys `<data>/<flavour>/<stat>`; an `.npz`, because
+`tools/split_dataset.py` counts every `.npy` file of a recording).
+
+The pooled values depend on which recordings are exported together: `export_mouse` pools over the recordings it
+exports. Pupil size and gaze stay in camera px rather than v1.5's eye-opening units; within an animal that ruler is a
+constant, which the pooled scaling cancels.
+
+**For drift-models:** `tools/split_dataset.py` links `data/behavior` and `meta/statistics/{behavior,pupil_center}`
+from this tree unchanged. Then run `analyses/make_pooledcentered_tree.py` on the split tree, and train with
+`behavior_components` 0–23 and `behavior_dim` 24 (the standard model's 24 columns, section 8).
 
 The tree, one folder per recording `<mouse>_<YYYY-MM-DD>_<scan_id>` (trial *i* = file `i.npy`):
 
@@ -769,6 +801,7 @@ data/*/header.json                       what the files hold, with provenance
 meta/trials/*.npy                        per trial: frame_image_id, tiers, frame_trial_ts, trial_idx, … (as Leon's)
 meta/neurons/*.npy                       per neuron: unit_ids (mask), global_unit_ids (cell_index), coordinates, flags
 meta/statistics/<data>/{all,stimulus_frame}/{max,mean,median,min,std}.npy
+meta/export/statistics_per_recording.npz behaviour and pupil statistics of this recording alone (reference)
 meta/export/pupil_flags.npz              trial_interp_frac
 meta/export/eye.npz                      eye angles per trial (deg)
 meta/export/provenance.json              every table, parameter and choice behind this folder
@@ -840,6 +873,36 @@ def build_recording(mouse, rec, run_id, roi_group_ok=None, verbose=True):
 """)
 
 code(r"""
+# DEF: pooled behaviour and pupil statistics of an animal
+MAD_TO_SD = 1.4826
+ROBUST_COLUMNS = (1, 2)            # pupil size and its derivative: 1.4826 MAD; running and FaceMap: SD
+N_CENTRED = 3                      # behaviour columns 0-2 are stored minus the pooled median
+
+def _robust_scale(x):
+    "1.4826 MAD over finite values; the SD where the MAD is below 0.1 SD."
+    x = x[np.isfinite(x)]
+    mad, sd = MAD_TO_SD * np.median(np.abs(x - np.median(x))), np.std(x)
+    return float(mad if mad >= 0.1 * sd else sd)
+
+def pooled_statistics(built):
+    '''One set of behaviour and pupil statistics for all recordings of an animal, over all their trials.
+    Returns the centre subtracted from behaviour columns 0-2 and the statistics files (the same for every recording).'''
+    B = np.concatenate([b["behavior"] for b in built]).astype(float)
+    P = np.concatenate([b["pupil_center"] for b in built]).astype(float)
+    sb = {k: f(B, axis=0) for k, f in STATS.items()}
+    sp = {k: f(P, axis=0) for k, f in STATS.items()}
+    centre = np.zeros(B.shape[1]); centre[:N_CENTRED] = sb["median"][:N_CENTRED]
+    beh = {k: (v - centre) for k, v in sb.items() if k != "std"}          # statistics of the stored (centred) values
+    beh["std"] = sb["std"].copy()
+    for j in ROBUST_COLUMNS:
+        beh["std"][j] = _robust_scale(B[:, j])
+    pup = dict(sp, mean=sp["median"], std=np.array([_robust_scale(P[:, 0]), _robust_scale(P[:, 1])]))
+    beh = {k: v.astype(np.float32) for k, v in beh.items()}
+    return dict(centre=centre.astype(np.float32), behavior=beh, pupil_center=pup,
+                n_trials=len(B), recordings=[b["rec"]["scan_id"] for b in built])
+""")
+
+code(r"""
 # DEF: write one recording
 def _save(path, arr):
     os.makedirs(os.path.dirname(path), exist_ok=True); np.save(path, arr)
@@ -849,9 +912,11 @@ def _json(path, obj):
     with open(path, "w") as f:
         json.dump(obj, f, indent=2, default=lambda o: o.item() if hasattr(o, "item") else str(o))
 
-def write_recording(r, root, tracked=None, write_images=None):
-    "Write one recording's folder; tracked = bool per neuron (cell present in every exported recording)."
+def write_recording(r, root, pooled, tracked=None, write_images=None):
+    '''Write one recording's folder. pooled = pooled_statistics() of the animal's exported recordings;
+    tracked = bool per neuron (cell present in every exported recording).'''
     write_images = WRITE_IMAGES if write_images is None else write_images
+    stored_behavior = (r["behavior"] - pooled["centre"]).astype(np.float32)   # columns 0-2 centred, 3+ raw
     d = os.path.join(root, f"{r['mouse']}_{r['date']}_{r['rec']['scan_id']}")
     tr, cells, nn, nt = r["trials"], r["cells"], len(r["cells"]), len(r["trials"])
     _json(f"{d}/config.json", {"links": {}})
@@ -864,16 +929,30 @@ def write_recording(r, root, tracked=None, write_images=None):
         img_stats = {k: f(px) for k, f in STATS.items()}
     for i in range(nt):
         _save(f"{d}/data/responses/{i}.npy", r["responses"][i])
-        _save(f"{d}/data/behavior/{i}.npy", r["behavior"][i])
+        _save(f"{d}/data/behavior/{i}.npy", stored_behavior[i])
         _save(f"{d}/data/pupil_center/{i}.npy", r["pupil_center"][i])
     _json(f"{d}/data/responses/header.json", {"description": "Frame-averaged neuronal responses per trial (n_neurons,).",
           "n_neurons": nn, "trace_type": f"imaging.Activity.Trace, extraction_method={TRACE}",
           "averaging": f"mean over 2P frames {r['provenance']['response_window']}, n = {r['n']}"})
     _json(f"{d}/data/behavior/header.json", {"description": "Behaviour per trial, mean over the behaviour window (float32).",
           "window": r["provenance"]["behavior_window"], "fields": {str(i): f for i, f in enumerate(BEHAVIOR_FIELDS)},
-          "units": {"running_speed": "cm/s", "pupil_size": "camera px (long axis)", "pupil_size_derivative": "px per camera frame"}})
+          "units": {"running_speed": "cm/s", "pupil_size": "camera px (long axis)", "pupil_size_derivative": "px per camera frame"},
+          "centre": {BEHAVIOR_FIELDS[j]: float(pooled["centre"][j]) for j in range(N_CENTRED)},
+          "storage": f"columns 0-{N_CENTRED - 1} stored minus the animal's pooled median (physical = stored + centre); "
+                     f"columns {N_CENTRED}-{len(BEHAVIOR_FIELDS) - 1} raw",
+          "statistics": {"pooled_over": "all trials of all exported recordings of the animal; identical in every recording",
+                         "n_trials": pooled["n_trials"], "recordings": pooled["recordings"],
+                         "std": "SD for running and FaceMap; 1.4826 MAD for pupil size and derivative (SD if MAD < 0.1 SD)",
+                         "mean": "mean of the stored values (columns 3+: the pooled mean to subtract before training)",
+                         "per_recording": "meta/export/statistics_per_recording.npz, keys behavior/<flavour>/<stat>"},
+          "drift_models": {"behavior_components": list(range(len(BEHAVIOR_FIELDS))), "behavior_dim": len(BEHAVIOR_FIELDS),
+                           "v1_5_columns": [0, 1, 2, *range(3, 13), *range(503, 513), 1003],
+                           "before_training": "analyses/make_pooledcentered_tree.py on the split tree"}})
     _json(f"{d}/data/pupil_center/header.json", {"description": "Pupil-glint vector per trial (px).", "coordinate_type": "pixel",
           "fields": {"0": "pupil_glint_x_px", "1": "pupil_glint_y_px"}, "source": r["provenance"]["pupil"],
+          "statistics": {"pooled_over": "all trials of all exported recordings of the animal; identical in every recording",
+                         "mean": "pooled median (the centre)", "std": "1.4826 MAD per axis (SD if MAD < 0.1 SD)",
+                         "per_recording": "meta/export/statistics_per_recording.npz, keys pupil_center/<flavour>/<stat>"},
           "interpolation_flags": "meta/export/pupil_flags.npz: trial_interp_frac",
           "eye_angles": "meta/export/eye.npz: eye_azimuth_deg, eye_elevation_deg per trial (set-12 3D eye model)"})
     _json(f"{d}/data/images/header.json", {"description": "Stimulus images.", "shape": "(n_channels, height, width)",
@@ -907,10 +986,17 @@ def write_recording(r, root, tracked=None, write_images=None):
           "cell_motor_coordinates_aligned": "CellReg registered centroid (px, common frame of the site)"})
     # statistics
     S = f"{d}/meta/statistics"
-    for kind in ("responses", "behavior", "pupil_center"):
-        for flavour, vals in r["stats"][kind].items():
-            for k, v in vals.items():
+    for flavour, vals in r["stats"]["responses"].items():
+        for k, v in vals.items():
+            _save(f"{S}/responses/{flavour}/{k}.npy", np.asarray(v))
+    for kind in ("behavior", "pupil_center"):
+        for flavour in ("all", "stimulus_frame"):
+            for k, v in pooled[kind].items():
                 _save(f"{S}/{kind}/{flavour}/{k}.npy", np.asarray(v))
+    os.makedirs(f"{d}/meta/export", exist_ok=True)       # an .npz, not .npy files: split_dataset.py counts every .npy
+    np.savez(f"{d}/meta/export/statistics_per_recording.npz",
+             **{f"{kind}/{flavour}/{k}": np.asarray(v) for kind in ("behavior", "pupil_center")
+                for flavour, vals in r["stats"][kind].items() for k, v in vals.items()})
     if img_stats:
         for flavour in ("all", "stimulus_frame"):
             for k, v in img_stats.items():
@@ -944,8 +1030,8 @@ md(r"""
 ## 12. Export a whole mouse; tracked neurons
 
 `export_mouse` builds every recording of a mouse, marks the neurons whose `cell_index` is present in **all** of the
-mouse's recordings (`tracked_in_all_sessions`, the "global" neurons of the drift model; the others are "local"), and
-writes the folders.
+mouse's recordings (`tracked_in_all_sessions`, the "global" neurons of the drift model; the others are "local"),
+computes the animal's pooled behaviour and pupil statistics over all of them (section 10), and writes the folders.
 """)
 
 code(r"""
@@ -964,22 +1050,52 @@ def export_mouse(mouse, root=None, write=True, verbose=True):
         if verbose: print(" ", x["scan_id"])
         built.append(build_recording(mouse, x, run_id, rg_ok, verbose=False))
     common = set.intersection(*[set(b["global_ids"][b["global_ids"] >= 0]) for b in built])
+    pooled = pooled_statistics(built)
     folders = []
     for b in built:
         b["tracked"] = np.isin(b["global_ids"], list(common))
         if write:
-            folders.append(write_recording(b, root, b["tracked"]))
+            folders.append(write_recording(b, root, pooled, b["tracked"]))
     if verbose:
         print(f"  {len(common)} cells tracked in all {len(built)} recordings; neurons per recording:",
               [len(b["cells"]) for b in built])
-    return built, folders
+        print(f"  pooled over {pooled['n_trials']} trials: centre (running, pupil size, derivative) =",
+              np.round(pooled["centre"][:N_CENTRED], 3), "| behaviour std[:3] =", np.round(pooled["behavior"]["std"][:3], 3),
+              "| pupil_center std =", np.round(pooled["pupil_center"]["std"], 2))
+    return built, folders, pooled
 """)
 
 code(r"""
 t0 = time.time()
-built1841, folders1841 = export_mouse("ROS-1841")
+built1841, folders1841, pooled1841 = export_mouse("ROS-1841")
 print(f"{time.time()-t0:.0f} s; first folder: {os.path.basename(folders1841[0])}")
 print(sorted(os.listdir(folders1841[0] + "/meta/neurons")))
+""")
+
+md(r"""
+**Check the written statistics.** What drift-models relies on: the behaviour and pupil statistics are the same file
+contents in every recording, the stored behaviour plus the header's centre gives back the physical values, and columns
+0–2 arrive centred on the animal's median.
+""")
+
+code(r"""
+def _stat(folder, kind, k):
+    return np.load(f"{folder}/meta/statistics/{kind}/all/{k}.npy")
+
+same = {f"{kind}/{k}": all(np.array_equal(_stat(f, kind, k), _stat(folders1841[0], kind, k), equal_nan=True) for f in folders1841)
+        for kind in ("behavior", "pupil_center") for k in STATS}
+print("identical in all", len(folders1841), "recordings:", all(same.values()), {k: v for k, v in same.items() if not v})
+roundtrip = []
+for b, f in zip(built1841, folders1841):
+    stored = np.stack([np.load(f"{f}/data/behavior/{i}.npy") for i in range(len(b["trials"]))])
+    centre = np.array(list(json.load(open(f"{f}/data/behavior/header.json"))["centre"].values()))
+    phys = stored.astype(float); phys[:, :N_CENTRED] += centre
+    roundtrip.append(np.nanmax(np.abs(phys - b["behavior"])))
+print("max |stored + centre - physical|:", f"{max(roundtrip):.2g}")
+allstored = np.concatenate([np.stack([np.load(f"{f}/data/behavior/{i}.npy") for i in range(len(b["trials"]))])
+                            for b, f in zip(built1841, folders1841)])
+print("pooled median of stored columns 0-2 (should be ~0):", np.round(np.nanmedian(allstored[:, :N_CENTRED], axis=0), 6))
+print("std.npy, behaviour 0-2:", _stat(folders1841[0], "behavior", "std")[:3], "| pupil_center:", _stat(folders1841[0], "pupil_center", "std"))
 """)
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -1139,7 +1255,9 @@ Everything the export reads comes from the database, except these:
 7. **The lab's eye-data rules** (sets 12/3, exclusions) and the camera-clock rule are written in code (here and in
    `v1audit.eye_rules`, `adamacs.schemas.facemap`); the database stores every option, not the choice.
 8. **Grating responses for the same neurons** (requirements item 9) are in the database
-   (`roselab_responsiveness`, keyed by the same curations and masks) but are not exported by this notebook yet.
+   (`roselab_responsiveness`, keyed by the same curations and masks) but are not exported by this notebook yet. With
+   them go the other grating items: the pairing of grating and natural-image recordings per day (item 10), the
+   orientation-label convention (item 11) and the spatial frequency checked against the rendered stimulus (item 12).
 """)
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -1159,6 +1277,7 @@ md(r"""
 | eye angles | — | set-12 3D eye model, `meta/export/eye.npz` | new |
 | running | box ahead of the sample, deg/s | centred box, cm/s | r ≈ 0.85; ×1/6.0 |
 | behaviour window | `[on, on+n)` | `[on+3, on+3+n)` (`BEHAVIOR_OFFSET`) | matches the responses |
+| behaviour, pupil statistics | per recording | pooled per animal; columns 0–2 stored minus the pooled median | `make_pooledcentered_tree.py` accepts the tree; day-to-day differences kept |
 | ROI QC | — | `roi_qc_rejected` flag | no neuron removed |
 | tracked neurons | computed downstream | `tracked_in_all_sessions` flag | — |
 | provenance | headers | headers + `meta/export/provenance.json` | — |
