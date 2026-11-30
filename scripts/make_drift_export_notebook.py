@@ -487,8 +487,11 @@ response describe the same moments. Leon used `[on, on+n)`; set `BEHAVIOR_OFFSET
 
 `wheel_pos` is the wheel's angle sensor (a voltage). Angle = `(raw − min) / max × 360`°, unwrapped. Speed = the time
 derivative (on a 100 Hz copy) × 59.84 cm / 360° (the wheel circumference), smoothed with a **2.5-s box centred** on
-each sample, read at each 2P frame time. Leon used the same 2.5-s box but placed it ahead of each sample, which
-delays running by 1.25 s, and reported deg/s (6.0× our cm/s).
+each sample, read at each 2P frame time. Leon used the same 2.5-s box but placed it ahead of each sample, so each of his
+values describes the next 1.25 s, and reported deg/s (6.0× our cm/s). In his export this shows as a **shift of one
+trial**: his running of trial i correlates with ours of trial i + 1 at r = 0.98–0.99, against r = 0.81–0.94 for the same
+trial (ROS-1841, -1907, -2209, -2210, -2328; checked 2026-11-30). It is in every mouse, not only in the new cohort where
+the audit first saw it, and it is a smoothing offset, not a trial-indexing error. The export here is on time.
 """)
 
 code(r"""

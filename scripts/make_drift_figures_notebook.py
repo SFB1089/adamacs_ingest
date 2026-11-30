@@ -213,7 +213,7 @@ gk = {k: v for k, v in pk.items() if k != "parameter_id"}
 gx, gy, gs_src = (pupil.CorrectedGlint & gk & {"glint_param_id": GLINT_SET}).fetch1("glint_x", "glint_y", "glint_source")
 video = (pupil.PupilEllipseFitting.ImageFit & pk).fetch1("video_file")
 acc = np.array([bool(e and e["accepted"]) for e in ell])
-has_fit = np.array([bool(e) and np.isfinite(e.get("X0+ir", np.nan)) and np.isfinite(e.get("a", np.nan)) for e in ell])
+has_fit = np.array([bool(e) and np.isfinite(e.get("X0+ir", np.nan)) and np.isfinite(e.get("long_axis", np.nan)) for e in ell])
 cxm = np.nanmedian([e["X0+ir"] for e in ell[::300] if e and e["accepted"]]); cym = np.nanmedian([e["Y0+ir"] for e in ell[::300] if e and e["accepted"]])
 RIM, GLI = "#56B4E9", "#F0E442"
 def eye_frame(ax, i, title):
@@ -221,8 +221,9 @@ def eye_frame(ax, i, title):
     x0, y0 = int(cxm) - 100, int(cym) - 70
     ax.imshow(fr[y0:y0 + 140, x0:x0 + 200, 0], cmap="gray", extent=(x0, x0 + 200, y0 + 140, y0), vmin=0, vmax=255)
     e = ell[i]
+    # angle_to_x is the direction of the LONG axis (a, b keep OpenCV's order), so draw long_axis along it
     if has_fit[i]:
-        ax.add_patch(Ellipse((e["X0+ir"], e["Y0+ir"]), 2 * e["a"], 2 * e["b"], angle=np.degrees(e["angle_to_x"]), fill=False,
+        ax.add_patch(Ellipse((e["X0+ir"], e["Y0+ir"]), 2 * e["long_axis"], 2 * e["short_axis"], angle=np.degrees(e["angle_to_x"]), fill=False,
                              ec=RIM if e["accepted"] else "#D55E00", lw=0.9, ls="-" if e["accepted"] else (0, (2, 1.5))))
         ax.plot(e["X0+ir"], e["Y0+ir"], "+", color=RIM if e["accepted"] else "#D55E00", ms=4, mew=0.7)
     if gs_src[i] in (1, 2):
