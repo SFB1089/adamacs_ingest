@@ -2,7 +2,7 @@
 
 Leon Kremers' drift export against the corrected export of notebook 23, channel by channel and animal by animal:
 camera clock, face motion, pupil (DLC-marker ellipse, set 4, against the rim fit, set 12), running (box ahead against
-centred) and the trial window ([on, on+n) against [on+3, on+3+n)). Timing is judged by tests that do not depend on
+centred). Timing is judged by tests that do not depend on
 either export: face motion against the treadmill (DAQ clock), the pupil light response, and neural population activity
 against running. Read-only; reuses the "# DEF" cells of notebook 23.
 
@@ -42,7 +42,7 @@ not depend on either export.
 | pupil size | ellipse through the 8 DLC pupil markers (`PupilEllipseFitting` set **4**) | rim fit (set **12**) with its outlier rejection; rejected frames interpolated |
 | gaze | DLC ellipse centre − DLC `IR` glint | rim-fit centre − `CorrectedGlint` set 3 |
 | running speed | 2.5-s box placed **ahead** of each sample (value at *t* = mean of the next 2.5 s), deg/s | 2.5-s box **centred**, cm/s |
-| trial window of behaviour | `[on, on+n)` | `[on+3, on+3+n)`, the response window |
+| trial window of behaviour | `[on, on+n)` | `[on, on+n)`: the same hardware window (stimulus onset and offset events) |
 
 **Tests of timing** (each independent of both exports):
 
@@ -57,10 +57,10 @@ not depend on either export.
 3. **The delivered numbers: trial shift and window content.** Our trial values against Leon's file, shifted by
    −2 … +2 trials: an index shift (such as the one-trial running shift suspected in Leon's new-cohort trees) shows up
    as a best match away from 0. And the window content: images come every 0.91 s and the pupil starts to constrict
-   ~0.3 s after an onset, so a behaviour window aligned with the response window (`[on+3, on+3+n)`) holds part of
-   the trial's **own** light response. `leak_*` is the correlation of the trial's image luminance with its own pupil
-   value; it is not a timing error, but it is stimulus information inside a behaviour input, and its size depends on
-   the window.
+   ~0.3 s after an onset, so any trial window holds a little of the trial's **own** light response. `leak_*` is the
+   correlation of the trial's image luminance with its own pupil value: stimulus information inside a behaviour input.
+   It grows if the window is moved later (e.g. to the response window `[on+3, on+3+n)`), which is one reason the
+   behaviour window stays on the hardware stimulus window.
 4. **Reproducing Leon's numbers.** Which clock and which running filter reproduce the values in his files: this
    identifies what his export did, rather than assuming it. It also checks the stand-in used for his pupil (set 4).
 5. **Running filters and windows** (descriptive). Lag of each smoothed running trace against the raw speed; the
@@ -265,7 +265,7 @@ def leon_trials(mouse, rec, n_trials):
 
 def timing_of(mouse, rec, with_pupil=False):
     R = dict(mouse=mouse, scan=rec["scan_id"], date=str(rec["session_datetime"])[:10])
-    cur = latest_curation(rec); ft = frame_times_2p(rec); tr = image_trials(rec, ft)
+    cur = curation_of(rec); ft = frame_times_2p(rec); tr = image_trials(rec, ft)
     n = int(tr.off_frame[0] - tr.on_frame[0] + 2); on = tr.on_frame.to_numpy(); t_on = tr.t_on.to_numpy()
     seg = face_segment(rec); ck = clocks(seg); me = motion_energy(seg)
     tw, vw = wheel(rec); speed = np.abs(vw)
@@ -341,7 +341,7 @@ def timing_of(mouse, rec, with_pupil=False):
                 curves[f"trial_plr_{label}"] = [float(np.corrcoef(lum[:-k], p_[k:] - p_[:-k])[0, 1]) for k in (1, 2, 3)]
                 R[f"trial_plr_{label}"] = curves[f"trial_plr_{label}"][0]
                 R[f"leak_{label}"] = float(np.corrcoef(lum, p_)[0, 1])     # the trial's own image in its pupil value
-        R["leak_ours_leon_window"] = float(np.corrcoef(lum, _trial_mean(ck["ours"]["video_t"], s12i, ft, on, 0, n))[0, 1])
+        R["leak_ours_response_window"] = float(np.corrcoef(lum, _trial_mean(ck["ours"]["video_t"], s12i, ft, on, RESPONSE_OFFSET, n))[0, 1])
         if L is not None:
             rs = {s_: trial_shift_r(ours_trials, L["pupil"], s_) for s_ in SHIFTS}
             R["shift_best_pupil"] = int(max(rs, key=rs.get)); R["shift_r0_pupil"] = rs[0]
@@ -360,14 +360,15 @@ example recording (the one with the largest difference between our clock and Leo
 * **a** 60 s with a running bout: raw running speed (black), our centred 2.5-s box (green), Leon's box ahead (red,
   dashed); face motion energy on our clock and on Leon's; pupil long axis, set 4 (red) and set 12 (blue; gaps =
   rejected frames).
-* **b** 4 s zoom on image onsets: the behaviour windows, Leon's `[on, on+n)` (red) and ours `[on+3, on+3+n)` (blue).
+* **b** 4 s zoom on image onsets: the behaviour window `[on, on+n)` (both exports, blue) and the neural response
+  window `[on+3, on+3+n)` (grey), for reference.
 * **c** Placement test, every recording of the animal (thin) and the example (thick): our clock, Leon's
   `gate_rule`, and the original first-*n* rule.
 * **d** Neural population against running (DAQ) and against face motion on each clock.
 * **e** Pupil light response: ours (our clock, set 12) and Leon's (`gate_rule`, set 4); the dotted line separates
   the effect of the fit from that of the clock (our clock, set 4).
 * **f** Trial-window sweep: correlation of the trial's behaviour with the population response as the window start
-  moves; Leon's and our window starts marked.
+  moves; the behaviour window start (both exports) and the response window start marked.
 * **g** One video frame with both pupil fits: set 4 (red, dashed) and set 12 (blue).
 """)
 
@@ -427,9 +428,9 @@ def animal_figure(mouse, ex, rows, curves_all):
     i0 = int(np.clip(np.searchsorted(tr.t_on.to_numpy(), t_mid), 0, len(tr) - 5)); onf = tr.on_frame.to_numpy()[i0:i0 + 4]; t0 = ft[onf[0]]
     for j, f0 in enumerate(onf):
         ax.axvline(ft[f0] - t0, color="k", lw=0.5)
-        ax.add_patch(plt.Rectangle((ft[f0] - t0, 0.55), ft[f0 + n] - ft[f0], 0.35, color=COL["leon"], alpha=0.5, lw=0))
-        ax.add_patch(plt.Rectangle((ft[f0 + RESPONSE_OFFSET] - t0, 0.1), ft[f0 + RESPONSE_OFFSET + n] - ft[f0 + RESPONSE_OFFSET], 0.35, color=COL["ours"], alpha=0.5, lw=0))
-    ax.set_xlim(-0.1, ft[onf[-1] + n + 4] - t0); ax.set_ylim(0, 1); ax.set_yticks([0.27, 0.72]); ax.set_yticklabels(["ours", "Leon"])
+        ax.add_patch(plt.Rectangle((ft[f0 + BEHAVIOR_OFFSET] - t0, 0.55), ft[f0 + BEHAVIOR_OFFSET + n] - ft[f0 + BEHAVIOR_OFFSET], 0.35, color=COL["ours"], alpha=0.5, lw=0))
+        ax.add_patch(plt.Rectangle((ft[f0 + RESPONSE_OFFSET] - t0, 0.1), ft[f0 + RESPONSE_OFFSET + n] - ft[f0 + RESPONSE_OFFSET], 0.35, color="0.6", alpha=0.5, lw=0))
+    ax.set_xlim(-0.1, ft[onf[-1] + n + 4] - t0); ax.set_ylim(0, 1); ax.set_yticks([0.27, 0.72]); ax.set_yticklabels(["response\n(neural)", "behaviour\n(both)"])
     ax.set_xlabel("s from an onset (black lines)"); ax.set_title("b  behaviour windows", loc="left")
     # c: placement
     ax = fig.add_subplot(gs[1, 1])
@@ -459,7 +460,7 @@ def animal_figure(mouse, ex, rows, curves_all):
     # f: window sweep
     ax = fig.add_subplot(gs[2, 1]); ks = cv["sweep_k"]; fps = 1 / np.median(np.diff(K["ft"]))
     ax.plot(ks / fps, cv["sweep_running"], color=COL["raw"], label="raw running"); ax.plot(ks / fps, cv["sweep_motion"], color=COL["ours"], label="face motion (ours)")
-    ax.axvline(0, color=COL["leon"], lw=0.8, label="Leon's window start"); ax.axvline(RESPONSE_OFFSET / fps, color=COL["ours"], lw=0.8, label="our window start")
+    ax.axvline(BEHAVIOR_OFFSET / fps, color=COL["ours"], lw=0.8, label="behaviour window start (both)"); ax.axvline(RESPONSE_OFFSET / fps, color="0.6", lw=0.8, label="response window start")
     ax.axvline(RESPONSE_OFFSET / fps, color="k", lw=0.3, ls=":")
     ax.set_xlabel("window start from onset (s)"); ax.set_ylabel("r(behaviour, response)"); ax.legend(loc="lower left", fontsize=5)
     ax.set_title("f  trial-window sweep", loc="left")
@@ -468,7 +469,7 @@ def animal_figure(mouse, ex, rows, curves_all):
     if K["L"] is not None:
         on = K["tr"].on_frame.to_numpy(); x = np.interp(K["ft"], tw, cen)[window_index(on, RESPONSE_OFFSET, n)].mean(1)
         ax.plot(x, K["L"]["running"], ".", ms=1, color="k", alpha=0.3)
-        ax.set_xlabel("ours: centred, cm/s, [on+3, on+3+n)"); ax.set_ylabel("Leon's file: deg/s")
+        ax.set_xlabel("ours: centred, cm/s, [on, on+n)"); ax.set_ylabel("Leon's file: deg/s")
         ax.set_title(f"trial running: r = {np.corrcoef(x, K['L']['running'])[0, 1]:.2f}", loc="left")
     # g: eye frame
     ax = fig.add_subplot(gs[3, 0:2])
@@ -510,7 +511,7 @@ SHOW = ["scan", "date", "sync_method", "offset_ours_minus_leon_s", "offset_ours_
         "plr_latency_ours_s", "plr_latency_leon_s", "plr_latency_ours_clock_set4_s", "plr_r_ours", "plr_r_leon",
         "pupil_r_set4_set12", "set12_rejected", "set4_tail", "set12_tail", "set4_vs_set12_frame_lag",
         "leon_pupil_r_set4_leonclock", "shift_best_running", "shift_best_energy", "shift_best_pupil", "leak_ours",
-        "leak_ours_leon_window", "leak_leon_file"]
+        "leak_ours_response_window", "leak_leon_file"]
 for mouse in MICE:
     t0 = time.time(); recs = recordings_of(mouse); res = {}
     for rec in recs:
@@ -565,7 +566,7 @@ agg = {"scan": "size", "place_lag_ours_s": ["median", "min", "max"], "place_lag_
        "neural_motion_lag_leon_s": "median", "filter_lag_centred_s": "median", "filter_lag_ahead_s": "median",
        "leon_energy_r_leon": "min", "leon_energy_r_ours": "min", "leon_running_r_ahead": "median", "leon_running_r_centred": "median"}
 for c in ("plr_latency_ours_s", "plr_latency_leon_s", "plr_latency_ours_clock_set4_s", "pupil_r_set4_set12", "set12_rejected",
-          "leak_ours", "leak_ours_leon_window", "leak_leon_file", "leon_pupil_r_set4_leonclock"):
+          "leak_ours", "leak_ours_response_window", "leak_leon_file", "leon_pupil_r_set4_leonclock"):
     if c in COH:
         agg[c] = "median"
 summary = COH.groupby("mouse").agg(agg).round(3); summary
@@ -629,8 +630,9 @@ def verdict(COH):
                        + ("" if (q[c] == 0).all() else "; elsewhere: " + listing(q[q[c] != 0], c)))
     if "leak_ours" in COH:
         q = COH.dropna(subset=["leak_ours"])
-        out.append(f"luminance of the trial's own image in its pupil value (r, median): ours [on+3, on+3+n) {q.leak_ours.median():+.3f}, "
-                   f"same pupil in Leon's window [on, on+n) {q.leak_ours_leon_window.median():+.3f}, Leon's file {q.leak_leon_file.median():+.3f}")
+        out.append(f"luminance of the trial's own image in its pupil value (r, median): ours {q.leak_ours.median():+.3f}, "
+                   f"same pupil moved to the response window [on+3, on+3+n) {q.leak_ours_response_window.median():+.3f}, "
+                   f"Leon's file {q.leak_leon_file.median():+.3f}")
     out.append(f"Leon's face motion reproduced by his gate rule: r = 1.000 in {int((COH.leon_energy_r_leon > 0.999).sum())} of {len(COH)} "
                f"(the others: {listing(COH[COH.leon_energy_r_leon <= 0.999], 'leon_energy_r_leon')})")
     out.append(f"Leon's running reproduced: box ahead median r = {COH.leon_running_r_ahead.median():.3f}, centred {COH.leon_running_r_centred.median():.3f}, "

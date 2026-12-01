@@ -45,7 +45,7 @@ the fix and says so:
 | glint | DLC `IR` marker, likelihood ≥ 0.9 | `CorrectedGlint` set **3** (image detection, DLC fallback; re-detections excluded) |
 | face motion | Leon's `*_face_cam_concatenate_proc.npy` files | `roselab_facemap.FacialSignal` (the same runs; 15 segments corrected by 4 frames) |
 | running speed | 2.5-s box **ahead** of each sample, deg/s | 2.5-s box **centred** on each sample, cm/s |
-| behaviour window | stimulus frames `[on, on+n)` | the response window `[on+3, on+3+n)` (settable) |
+| behaviour window | stimulus frames `[on, on+n)` | the same: the stimulus frames `[on, on+n)`, set by the hardware onset/offset events |
 | ROI QC | none | flag `roi_qc_rejected` per neuron (no neuron is dropped) |
 | behaviour and pupil statistics | per recording | **pooled per animal**, identical in every recording; columns 0–2 stored centred (section 10) |
 
@@ -207,8 +207,15 @@ md(r"""
 ## 4. Which cells: curation, soma masks, ROI QC
 
 **Curation.** A recording can be segmented more than once. `imaging.Curation` holds every result; `paramset_idx = 10`
-is the lab's suite2p parameter set, and the **highest `curation_id`** is the latest curation. Always restrict both
-`paramset_idx` and `curation_id`: below `Curation`, every table holds rows of every curation.
+is the lab's suite2p parameter set. Always restrict both `paramset_idx` and `curation_id`: below `Curation`, every
+table holds rows of every curation.
+
+**The export uses Leon's curation of each recording**, pinned in `LEON_CURATIONS`, not the latest one: a later
+re-curation must not silently change the neurons. Leon's curation is the one whose soma masks, in mask order, equal the
+`unit_ids` of his export; where two curations have the same soma set (14 recordings of ROS-2210, ROS-2328, ROS-2357 and
+ROS-2359, where a curation 3 changed nothing in the soma set), the earlier one, from which his export was made, is
+pinned. The CellReg runs registered those same curations, and `roselab_responsiveness` holds them. Checked against
+his files on 2026-11-30: a match in 117 of 117 recordings.
 
 **Cells.** A neuron is an ROI (`mask`) of that curation whose `MaskClassification.MaskType.mask_type` is `soma`.
 They are ordered by `mask` id, and that order is the neuron axis of every array in the export.
@@ -222,8 +229,38 @@ code(r"""
 # DEF: curation and cells
 PARAMSET = 10
 
+LEON_CURATIONS = {
+    # ROS-1841
+    "scan9FOWAIBH": 2, "scan9FOXK90S": 2, "scan9FOYO7M7": 2, "scan9FOZV4RF": 2, "scan9FP12UVN": 2, "scan9FP28QH0": 2, "scan9FP3GJAU": 2, "scan9FP4MQR4": 2, "scan9FP5TKME": 1, "scan9FP70H97": 1, "scan9FP874OV": 1,
+    # ROS-1881
+    "scan9FPZHKKB": 2, "scan9FQ0NVS3": 2, "scan9FQ1UYJD": 2, "scan9FQ31TM8": 2, "scan9FQ48PAL": 2, "scan9FQ5FVHB": 2, "scan9FQ6MJO2": 2, "scan9FQ7T8SV": 2, "scan9FQ8ZWWD": 2, "scan9FQA70LL": 2, "scan9FQBDT3L": 2,
+    # ROS-1907
+    "scan9FQ6Q1RR": 2, "scan9FQ7WXQ2": 2, "scan9FQ93FLP": 2, "scan9FQAAF5W": 2, "scan9FQBHINX": 2, "scan9FQCO6IA": 2, "scan9FQDV0CQ": 2, "scan9FQF21DP": 2, "scan9FQG8NO0": 2, "scan9FQHGOI3": 2, "scan9FQIMS2M": 2,
+    # ROS-1912
+    "scan9FQ6RW65": 2, "scan9FQ7YRWD": 2, "scan9FQ95HJ7": 2, "scan9FQACAG8": 2, "scan9FQBJFU7": 2, "scan9FQCR21N": 2, "scan9FQDWW8T": 2, "scan9FQF42BW": 2, "scan9FQGALK3": 2, "scan9FQHIHSR": 2, "scan9FQIOMIX": 2,
+    # ROS-1985
+    "scan9FS204TD": 7, "scan9FS3754E": 7, "scan9FS4E3YY": 7, "scan9FS5KNYT": 7, "scan9FS6T2WK": 7, "scan9FS7YFS0": 7, "scan9FS9553U": 7,
+    # ROS-2209
+    "scan9FXG08PJ": 2, "scan9FXH73GA": 2, "scan9FXIDV52": 2, "scan9FXJKSDL": 2, "scan9FXKRKP2": 2, "scan9FXLYHG6": 2, "scan9FXN5CW3": 2, "scan9FXOC6GA": 2, "scan9FXPJ7FD": 2, "scan9FXQPWW9": 2, "scan9FXRWPWM": 2,
+    # ROS-2210
+    "scan9FXG2QE1": 3, "scan9FXH9KOS": 3, "scan9FXIGDSE": 2, "scan9FXJNABY": 2, "scan9FXKU25C": 2, "scan9FXM0Z3V": 2, "scan9FXN7UFU": 2, "scan9FXOEPX1": 2, "scan9FXPLPAO": 2, "scan9FXQSGDM": 2, "scan9FXRZ7IQ": 2,
+    # ROS-2328
+    "scan9G1EWD9V": 2, "scan9G1G37WY": 3, "scan9G1HA8N7": 3, "scan9G1IGWBH": 3, "scan9G1JNS8Z": 3, "scan9G1KUNUJ": 3, "scan9G1M1JZG": 3, "scan9G1N8H67": 3, "scan9G1OFAV9": 2, "scan9G1PMH2S": 2, "scan9G1QT19K": 2,
+    # ROS-2356
+    "scan9G2CU04I": 2, "scan9G2E141Z": 2, "scan9G2F7UVD": 2, "scan9G2GEPV7": 2, "scan9G2HLHF1": 2, "scan9G2ISHXX": 3, "scan9G2JZAI6": 2, "scan9G2L66VU": 2, "scan9G2MD2O0": 2, "scan9G2NJVO2": 2, "scan9G2OQSVH": 2,
+    # ROS-2357
+    "scan9G2MZC26": 2, "scan9G2O67I0": 2, "scan9G2PD35D": 2, "scan9G2QJP25": 2, "scan9G2RQSSM": 2, "scan9G2SXO3R": 2, "scan9G2U4IZB": 2, "scan9G2VBE8E": 2, "scan9G2WHDT1": 2, "scan9G2XO952": 2, "scan9G2YV15T": 2,
+    # ROS-2359
+    "scan9G2CXG5Y": 2, "scan9G2E49TY": 2, "scan9G2FB3NH": 2, "scan9G2GI01R": 2, "scan9G2HOTG3": 2, "scan9G2IVPGQ": 3, "scan9G2K2LCY": 2, "scan9G2L9HHF": 2, "scan9G2MGARK": 2, "scan9G2NNB6X": 2, "scan9G2OU1XX": 2,
+}
+
+def curation_of(rec):
+    "Key of the curation this export uses for one recording: Leon's (LEON_CURATIONS), never just the latest."
+    key = {"session_id": rec["session_id"], "scan_id": rec["scan_id"]}
+    return dict(key, paramset_idx=PARAMSET, curation_id=int(LEON_CURATIONS[rec["scan_id"]]))
+
 def latest_curation(rec):
-    "Key of the latest curation (highest curation_id) of paramset 10 for one recording."
+    "Key of the latest curation (highest curation_id) of paramset 10 for one recording (for comparison only)."
     key = {"session_id": rec["session_id"], "scan_id": rec["scan_id"]}
     cid = max((imaging.Curation & key & {"paramset_idx": PARAMSET}).fetch("curation_id"))
     return dict(key, paramset_idx=PARAMSET, curation_id=int(cid))
@@ -242,7 +279,7 @@ def cells_of(cur):
 
 code(r"""
 rec0 = recordings_of("ROS-1841")[0]
-cur0 = latest_curation(rec0); print(cur0)
+cur0 = curation_of(rec0); print(cur0, '| latest:', latest_curation(rec0)['curation_id'])
 cells0 = cells_of(cur0)
 print(len(imaging.Segmentation.Mask & cur0), "ROIs,", len(cells0), "soma,", int(cells0.roi_qc_rejected.sum()), "rejected by ROI QC")
 cells0.head()
@@ -270,6 +307,14 @@ with `session_id`.
 
 **Tiers** follow the image id: `test` ≤ 100 (100 images shown 10× in every session), `validation` 101–623 (shown once in
 every session), `train` > 623 (each shown once in the whole experiment).
+
+**Photodiode.** The logged image event is when Bonsai *asked* for the image; the screen shows it 80–120 ms later. From
+November 2025 a photodiode on the screen is recorded in the aux file. For every recording where it is robust throughout
+(≥ 98 % of images detected overall and in every tenth of the recording, latency stable within one refresh), each valid
+physical onset is in `event.Event` as `event_type = 'aux_photodiode'` (start = physical onset, end = physical offset) and
+in `trial.TrialEvent`. `image_trials` matches them to the image events (onset within −0.15…+0.40 s of the event) as
+`t_on_diode` / `t_off_diode`; NaN where there is no diode or no valid onset. They are used only when
+`ONSET_SOURCE = "photodiode"` (section 6).
 """)
 
 code(r"""
@@ -301,7 +346,19 @@ def image_trials(rec, ft):
     tr["image_id"] = [image_number(s) for s in tr.frame_image_id]
     tr["tier"] = tier_of(tr.image_id.to_numpy())
     tr["on_frame"], tr["off_frame"] = nearest_frame(tr.t_on.to_numpy(), ft), nearest_frame(tr.t_off.to_numpy(), ft)
+    tr["t_on_diode"], tr["t_off_diode"] = photodiode_onsets(rec, tr.t_on.to_numpy())
     return tr
+
+def photodiode_onsets(rec, t_on):
+    "Physical on/off time (s) of each image from the 'aux_photodiode' events; NaN where there is none."
+    q = event.Event & {"session_id": rec["session_id"], "scan_id": rec["scan_id"]} & {"event_type": "aux_photodiode"}
+    on, off = (np.asarray(x, float) for x in q.fetch("event_start_time", "event_end_time", order_by="event_start_time"))
+    don, doff = np.full(len(t_on), np.nan), np.full(len(t_on), np.nan)
+    if len(on):
+        j = np.clip(np.searchsorted(on, t_on - 0.150), 0, len(on) - 1)
+        hit = (on[j] >= t_on - 0.150) & (on[j] <= t_on + 0.400)
+        don[hit], doff[hit] = on[j[hit]], off[j[hit]]
+    return don, doff
 """)
 
 code(r"""
@@ -322,12 +379,22 @@ The response of a neuron to one image is the **mean deconvolved activity over `n
 onset frame**: frames `[on+3, on+3+n)`. The 3-frame offset (0.1 s) skips the delay of the calcium signal. The trace is
 `imaging.Activity.Trace` with `extraction_method = 'suite2p_deconvolution'` (suite2p's OASIS), one row per ROI, fetched
 in mask order. The values are the deconvolved activity in arbitrary units, as Leon exported them.
+
+**Onset source (switch).** `ONSET_SOURCE = "event"` (default) uses the logged image events, as above: response window
+`[on+3, on+3+n)`, behaviour window `[on, on+n)`. `ONSET_SOURCE = "photodiode"` uses the physical screen onset instead:
+both windows are the `n` frames starting with the first 2P frame at or after the photodiode onset; trials without one
+fall back to the event + `DISPLAY_LATENCY_S` (0.1 s, the measured 80–120 ms). An oracle sweep over all 56 recordings
+with a robust photodiode found the best response window on photodiode onsets starts at 0 s (0.47–0.6 s long) and
+matches Leon's event window (median oracle −0.001); Leon's +3-frame offset on top of photodiode onsets is worse in 56 of
+56 recordings (−0.052). Section 6.1 shows the comparison for one recording.
 """)
 
 code(r"""
 # DEF: responses
 TRACE = "suite2p_deconvolution"
 RESPONSE_OFFSET = 3              # frames between image onset and the response window
+ONSET_SOURCE = "event"           # "event": Leon's windows on the logged events | "photodiode": physical screen onsets
+DISPLAY_LATENCY_S = 0.1          # photodiode mode: event -> screen latency for trials without a photodiode onset
 
 def activity(cur):
     "Deconvolved activity (n_neurons x n_frames) of the soma ROIs, in mask order."
@@ -337,6 +404,22 @@ def activity(cur):
 def window_index(on_frame, offset, n):
     "Frame indices (n_trials x n) of each trial's window [on+offset, on+offset+n)."
     return np.asarray(on_frame)[:, None] + offset + np.arange(n)[None, :]
+
+def windows(tr, ft, n, source=None):
+    '''Response and behaviour windows (frame indices, n_trials x n) and their description, for ONSET_SOURCE.
+    "event": [on+RESPONSE_OFFSET, +n) and [on+BEHAVIOR_OFFSET, +n), on = nearest frame of the logged event.
+    "photodiode": both [p, p+n), p = first frame at or after the photodiode onset (else event + DISPLAY_LATENCY_S).'''
+    source = source or ONSET_SOURCE
+    if source == "event":
+        return (window_index(tr.on_frame, RESPONSE_OFFSET, n), window_index(tr.on_frame, BEHAVIOR_OFFSET, n),
+                f"[on+{RESPONSE_OFFSET}, on+{RESPONSE_OFFSET}+n)", f"[on+{BEHAVIOR_OFFSET}, on+{BEHAVIOR_OFFSET}+n)")
+    if source != "photodiode":
+        raise ValueError(source)
+    t = np.where(np.isfinite(tr.t_on_diode), tr.t_on_diode, tr.t_on + DISPLAY_LATENCY_S)
+    w = window_index(np.searchsorted(ft, t), 0, n)
+    d = (f"[p, p+n), p = first 2P frame at/after the photodiode onset ({int(np.isfinite(tr.t_on_diode).sum())}/{len(tr)} trials;"
+         f" others event + {DISPLAY_LATENCY_S} s)")
+    return w, w, d, d
 """)
 
 code(r"""
@@ -352,6 +435,53 @@ w = window_index([t.on_frame], RESPONSE_OFFSET, n0)[0]
 ax.axvspan(ft0[w[0]] - t.t_on, ft0[w[-1]] - t.t_on, color="tab:orange", alpha=0.3, label="response window [on+3, on+3+n)")
 ax.set_xlabel("time from image onset (s)"); ax.legend(fontsize=8, loc="upper right"); ax.set_title("one trial")
 plt.show()
+""")
+
+md(r"""
+### 6.1 Example: switching to photodiode onsets
+
+Any recording with `aux_photodiode` events can be built either way; set `ONSET_SOURCE = "photodiode"` before
+`export_mouse` to export with physical onsets. Below, the first such recording of `SITES`: latency of the screen,
+the two windows on one trial, and the image oracle (leave-one-out repeat reliability over the 100 test images × 10
+repeats) of every neuron under both. The export itself stays on `"event"`.
+""")
+
+code(r"""
+def oracle(resp, image_id):
+    "Leave-one-out oracle per neuron from trial responses (trials x neurons) of repeated images."
+    ids = np.asarray(image_id); u = np.unique(ids); k = min((ids == i).sum() for i in u)
+    R = np.stack([resp[np.where(ids == i)[0][:k]] for i in u]); tot = R.sum(1); out = []
+    for j in range(k):
+        x = R[:, j] - R[:, j].mean(0); y = (tot - R[:, j]) / (k - 1); y = y - y.mean(0)
+        out.append((x * y).sum(0) / np.sqrt((x * x).sum(0) * (y * y).sum(0)))
+    return np.nanmean(out, 0)
+
+rec_d = next((r for m in SITES for r in recordings_of(m)
+              if len(event.Event & {"session_id": r["session_id"], "scan_id": r["scan_id"]} & {"event_type": "aux_photodiode"})), None)
+if rec_d is None:
+    print("no recording of SITES has photodiode events")
+else:
+    ft_d = frame_times_2p(rec_d); tr_d = image_trials(rec_d, ft_d); n_d = int(tr_d.off_frame[0] - tr_d.on_frame[0] + 2)
+    act_d = activity(curation_of(rec_d)); test = (tr_d.tier == "test").to_numpy()
+    lat = 1000 * (tr_d.t_on_diode - tr_d.t_on)
+    print(f"{rec_d['scan_id']}: photodiode onset for {np.isfinite(lat).mean():.1%} of {len(tr_d)} images | "
+          f"latency median {np.nanmedian(lat):.0f} ms, IQR {np.subtract(*np.nanpercentile(lat, [75, 25])):.0f} ms")
+    o = {}
+    for src in ("event", "photodiode"):
+        rw, _, desc, _ = windows(tr_d, ft_d, n_d, src)
+        o[src] = oracle(act_d[:, rw[test]].mean(-1).T, tr_d.image_id[test]); print(f"  {src:10s} {desc}: median oracle {np.nanmedian(o[src]):.3f}")
+    fig, ax = plt.subplots(1, 3, figsize=(13, 3))
+    ax[0].hist(lat.dropna(), bins=40, color="0.4"); ax[0].set_xlabel("photodiode onset − event (ms)"); ax[0].set_title("screen latency")
+    t = tr_d.iloc[50]; f = np.arange(t.on_frame - 15, t.on_frame + 40)
+    ax[1].plot(ft_d[f] - t.t_on, act_d[:, f].mean(0), color="k")
+    for src, col in (("event", "tab:orange"), ("photodiode", "tab:blue")):
+        w = windows(tr_d.iloc[[50]].reset_index(drop=True), ft_d, n_d, src)[0][0]
+        ax[1].axvspan(ft_d[w[0]] - t.t_on, ft_d[w[-1]] - t.t_on, color=col, alpha=0.25, label=f"{src} response window")
+    ax[1].axvline(t.t_on_diode - t.t_on, color="tab:blue", lw=1); ax[1].set_xlabel("time from image event (s)"); ax[1].legend(fontsize=7)
+    ax[2].scatter(o["event"], o["photodiode"], s=3, color="0.3"); lim = [np.nanmin([o["event"], o["photodiode"]]), np.nanmax([o["event"], o["photodiode"]])]
+    ax[2].plot(lim, lim, color="tab:red", lw=0.8); ax[2].set_xlabel("oracle, event window"); ax[2].set_ylabel("oracle, photodiode window")
+    plt.tight_layout(); plt.show()
+    del act_d
 """)
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -483,8 +613,10 @@ they sat at 0–12, 503–512 and 1003. On this export set `behavior_components`
 
 Each signal has its own clock. The treadmill is sampled at 2 kHz on the DAQ clock; the eye/face camera runs at 60 Hz
 and its frames must first be given DAQ times (8.2). Then every signal is averaged into 2P frames, and each trial takes
-the mean over its window. **The behaviour window is the response window** `[on+3, on+3+n)`, so that behaviour and
-response describe the same moments. Leon used `[on, on+n)`; set `BEHAVIOR_OFFSET = 0` to reproduce that.
+the mean over its window. **The behaviour window is the stimulus window** `[on, on+n)`, as in Leon's export: it is
+set by the hardware events (image onset on the DAQ, 2P frame clock) and is not shifted to the response latency. The
+response window `[on+3, on+3+n)` is a property of the neural read-out (calcium delay), not of when behaviour happened;
+shifting behaviour by it would also put part of each image's own pupil light response into that trial's pupil value.
 
 ### 8.1 Running speed
 
@@ -501,7 +633,7 @@ export here is on time.
 
 code(r"""
 # DEF: running
-BEHAVIOR_OFFSET = 3
+BEHAVIOR_OFFSET = 0              # behaviour window [on, on+n): hardware timing, no response-latency shift
 WHEEL_CM_PER_DEG = 59.84 / 360.0
 RUNNING_BOX_S = 2.5
 
@@ -827,12 +959,12 @@ BEHAVIOR_FIELDS = (["running_speed", "pupil_size", "pupil_size_derivative"]
 def build_recording(mouse, rec, run_id, roi_group_ok=None, verbose=True):
     "Everything of one recording, as arrays in memory (nothing written)."
     t0 = time.time(); say = (lambda *a: print(f"  [{time.time()-t0:5.0f} s]", *a)) if verbose else (lambda *a: None)
-    cur = latest_curation(rec); cells = cells_of(cur)
+    cur = curation_of(rec); cells = cells_of(cur)
     ft = frame_times_2p(rec); tr = image_trials(rec, ft)
     n = int(tr.off_frame[0] - tr.on_frame[0] + 2)
     act = activity(cur)
     assert act.shape == (len(cells), len(ft)), (act.shape, len(cells), len(ft))
-    rwin, bwin = window_index(tr.on_frame, RESPONSE_OFFSET, n), window_index(tr.on_frame, BEHAVIOR_OFFSET, n)
+    rwin, bwin, rdesc, bdesc = windows(tr, ft, n)
     assert rwin.max() < len(ft) and bwin.max() < len(ft)
     responses = act[:, rwin].mean(-1).T
     stim_frames = np.unique(bwin)                      # behaviour and pupil statistics: frames of the behaviour windows
@@ -869,8 +1001,8 @@ def build_recording(mouse, rec, run_id, roi_group_ok=None, verbose=True):
                             "stimulus_frame": {k: f(series[stim_frames], axis=0).astype(np.float32) for k, f in STATS.items()}},
                "pupil_center": {"all": {k: f(gaze, axis=0) for k, f in STATS.items()},
                                 "stimulus_frame": {k: f(gaze[stim_frames], axis=0) for k, f in STATS.items()}}},
-        provenance=dict(camera=cam, pupil=pinfo, curation=cur, trace=TRACE, response_window=f"[on+{RESPONSE_OFFSET}, on+{RESPONSE_OFFSET}+n)",
-                        behavior_window=f"[on+{BEHAVIOR_OFFSET}, on+{BEHAVIOR_OFFSET}+n)", n_frames_window=n,
+        provenance=dict(camera=cam, pupil=pinfo, curation=cur, trace=TRACE, response_window=rdesc,
+                        behavior_window=bdesc, n_frames_window=n, onset_source=ONSET_SOURCE,
                         running=f"wheel_pos angle, gradient x 59.84/360 cm/s, centred {RUNNING_BOX_S}-s box",
                         facemap=dict(paramset=FACEMAP_PARAMSET, task_label=FACEMAP_LABEL, roi_no=0, n_components=N_SVD),
                         cellreg=dict(cellreg_run_id=run_id, global_id_source=gsrc)))
@@ -984,7 +1116,7 @@ def write_recording(r, root, pooled, tracked=None, write_images=None):
                       ("cell_motor_coordinates_aligned", r["aligned"]), ("roi_qc_rejected", cells["roi_qc_rejected"].to_numpy()),
                       ("tracked_in_all_sessions", tracked)]:
         _save(f"{N}/{name}.npy", arr)
-    _json(f"{N}/header.json", {"n_neurons": nn, "unit_ids": "Segmentation.Mask.mask (soma, latest curation)",
+    _json(f"{N}/header.json", {"n_neurons": nn, "unit_ids": "Segmentation.Mask.mask (soma, Leon's curation)",
           "global_unit_ids": "CellReg cell_index (-1 = no cell)", "cellreg_run_id": r["cellreg_run_id"],
           "global_id_source": r["global_source"], "cell_motor_coordinates": "ROI centre in this recording (px)",
           "cell_motor_coordinates_aligned": "CellReg registered centroid (px, common frame of the site)"})
@@ -1043,7 +1175,7 @@ code(r"""
 def export_mouse(mouse, root=None, write=True, verbose=True):
     root = root or EXPORT_ROOT
     recs = recordings_of(mouse); run_id = cellreg_run(mouse)
-    curs = [latest_curation(x) for x in recs]
+    curs = [curation_of(x) for x in recs]
     unresolved = [c for c in curs if run_members(run_id, c)[0] is None]
     rg_ok = roi_group_carries_run(run_id, curs) if unresolved else None
     if verbose:
@@ -1111,7 +1243,7 @@ one folder per recording). For every ROS-1841 recording we compare each array:
 
 * identical by construction: unit ids, global ids, image ids, tiers, trial times, responses;
 * close: the aligned coordinates (the same CellReg centroids, stored rounded in the database);
-* different on purpose: running (centred window, cm/s, behaviour window), pupil and gaze (rim fit set 12 and glint
+* different on purpose: running (centred window, cm/s), pupil and gaze (rim fit set 12 and glint
   set 3 instead of the DLC-marker fit and the DLC glint). FaceMap is identical where the camera clock and window are
   the same; the correlation shows how much the window shift changes it.
 """)
@@ -1174,8 +1306,8 @@ float precision: the neural side of the export is Leon's.
 The behaviour differs on purpose:
 * **Running** correlates at r ≈ 0.8–0.9: the 2.5-s box is now centred instead of ahead of each sample, and the unit is
   cm/s instead of deg/s.
-* **FaceMap** columns correlate below 1 only because the window starts 3 frames later. With his window they are
-  identical (r = 1.000, checked when this notebook was written), except in recordings whose camera clock changed.
+* **FaceMap** columns are identical (r = 1.000) except in recordings whose camera clock changed and in the 15 segments
+  whose 4-frame row shift is corrected.
 * **Pupil size** agrees at r ≈ 0.97–0.99. Here the rim fit and its outlier rejection replace his ellipse on the DLC
   markers.
 * **The pupil–glint vector** changes most: the corrected glint (set 3, image detection) replaces the DLC `IR`
@@ -1280,7 +1412,6 @@ md(r"""
 | outlier rejection | set-10 acceptance on his DLC-marker fit | set-12 acceptance (rim, axis, temporal, spatial gate); rejected frames never used | — |
 | eye angles | — | set-12 3D eye model, `meta/export/eye.npz` | new |
 | running | box ahead of the sample, deg/s | centred box, cm/s | r ≈ 0.85; ×1/6.0 |
-| behaviour window | `[on, on+n)` | `[on+3, on+3+n)` (`BEHAVIOR_OFFSET`) | matches the responses |
 | behaviour, pupil statistics | per recording | pooled per animal; columns 0–2 stored minus the pooled median | `make_pooledcentered_tree.py` accepts the tree; day-to-day differences kept |
 | ROI QC | — | `roi_qc_rejected` flag | no neuron removed |
 | tracked neurons | computed downstream | `tracked_in_all_sessions` flag | — |
