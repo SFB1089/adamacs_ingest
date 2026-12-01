@@ -275,7 +275,7 @@ md(r"""
 ## Figure 2 · Ninety seconds of everything
 
 All signals on the recording's DAQ clock. **Stimuli**: grey bars = images on screen (`event.Event` `Natural Image…`);
-yellow = test images (id ≤ 100, repeated 10× per session). **Running** (cm/s, centred 2.5-s box). **Pupil** diameter
+yellow = test images (id ≤ 100, repeated 10× per session). **Running** (cm/s, unfiltered wheel speed). **Pupil** diameter
 (px, set 12) and **gaze** (pupil − glint, px; x and y). **Face motion energy** and motion-SVD component 0 (FaceMap).
 **Cells**: the three examples, each with three traces of the same ROI:
 

@@ -44,7 +44,7 @@ the fix and says so:
 | pupil size and centre | ellipse through the DLC pupil markers + set-10 outlier rejection | image rim fit `PupilEllipseFitting` set **12** (v4.1) with its outlier rejection; eye angles added |
 | glint | DLC `IR` marker, likelihood ≥ 0.9 | `CorrectedGlint` set **3** (image detection, DLC fallback; re-detections excluded) |
 | face motion | Leon's `*_face_cam_concatenate_proc.npy` files | `roselab_facemap.FacialSignal` (the same runs; 15 segments corrected by 4 frames) |
-| running speed | 2.5-s box **ahead** of each sample, deg/s | 2.5-s box **centred** on each sample, cm/s |
+| running speed | 2.5-s box **ahead** of each sample, deg/s | **unfiltered** wheel speed, cm/s, straight from the database |
 | behaviour window | stimulus frames `[on, on+n)` | the neurons' response window `[on+3, on+3+n)` (Leon's OASIS rule), so behaviour and responses cover the same frames |
 | ROI QC | none | flag `roi_qc_rejected` per neuron (no neuron is dropped) |
 | behaviour and pupil statistics | per recording | **pooled per animal**, identical in every recording; columns 0–2 stored centred (section 10) |
@@ -655,32 +655,31 @@ pupil value of a trial now includes the start of that image's own pupil light re
 ### 8.1 Running speed
 
 `wheel_pos` is the wheel's angle sensor (a voltage). Angle = `(raw − min) / max × 360`°, unwrapped. Speed = the time
-derivative (on a 100 Hz copy) × 59.84 cm / 360° (the wheel circumference), smoothed with a **2.5-s box centred** on
-each sample, read at each 2P frame time. Leon used the same 2.5-s box but placed it ahead of each sample: the value
-at *t* is the mean of the next 2.5 s, so his running looks 1.25 s into the future (it leads the raw speed by 1.25 s;
+derivative (on a 100 Hz copy) × 59.84 cm / 360° (the wheel circumference), **not filtered** (decided 2026-12-01:
+"our data needs to come fully out of database. Running should be not filtered"), read at each 2P frame time; the
+trial value is the mean over the behaviour window `[on+3, on+3+n)`. Leon smoothed with a 2.5-s box placed ahead of each
+sample: the value at *t* is the mean of the next 2.5 s, so his running looks 1.25 s into the future (it leads the raw speed by 1.25 s;
 notebook 25 reproduces his values this way at r = 1.000). He reported deg/s (6.0× our cm/s). In his export this shows
 as a **shift of one trial**: his running of trial i correlates with ours of trial i + 1 at r = 0.98–0.99, against
-r = 0.81–0.94 for the same trial (ROS-1841, -1907, -2209, -2210, -2328; checked 2026-11-30). It is in every mouse, not
-only in the new cohort where the audit first saw it, and it is a smoothing offset, not a trial-indexing error. The
-export here is on time.
+r = 0.81–0.94 for the same trial (ROS-1841, -1907, -2209, -2210, -2328; checked 2026-11-30, against a centred box). It
+is in every mouse, not only in the new cohort where the audit first saw it, and it is a smoothing offset, not a
+trial-indexing error. The export here is on time.
 """)
 
 code(r"""
 # DEF: running
 # BEHAVIOR_OFFSET (behaviour window [on+BEHAVIOR_OFFSET, +n)) is set in the responses cell (section 6).
 WHEEL_CM_PER_DEG = 59.84 / 360.0
-RUNNING_BOX_S = 2.5
 
 def running_speed(rec, ft):
-    "Running speed (cm/s) at every 2P frame time."
+    "Running speed (cm/s) at every 2P frame time: gradient of the 100-Hz wheel angle, not filtered."
     q = behavior.TreadmillRecording.Channel & {"session_id": rec["session_id"], "scan_id": rec["scan_id"]} & {"channel_name": "wheel_pos"}
     t, raw = q.fetch1("time", "data")
     t, raw = np.asarray(t, float).ravel(), np.asarray(raw, float).ravel()
     angle = np.abs(np.degrees(np.unwrap(np.radians((raw - raw.min()) / raw.max() * 360))))
     t100, a100 = t[::20], angle[::20]                                   # 2 kHz -> 100 Hz
     v = np.gradient(a100, t100) * WHEEL_CM_PER_DEG
-    k = int(round(RUNNING_BOX_S / np.median(np.diff(t100)))) | 1         # odd box length, centred
-    return np.interp(ft, t100, np.convolve(v, np.ones(k) / k, mode="same"))
+    return np.interp(ft, t100, v)
 """)
 
 md(r"""
@@ -1037,7 +1036,7 @@ def build_recording(mouse, rec, run_id, roi_group_ok=None, verbose=True):
                                 "stimulus_frame": {k: f(gaze[stim_frames], axis=0) for k, f in STATS.items()}}},
         provenance=dict(camera=cam, pupil=pinfo, curation=cur, trace=TRACE, response_window=rdesc,
                         behavior_window=bdesc, n_frames_window=n, onset_source=ONSET_SOURCE,
-                        running=f"wheel_pos angle, gradient x 59.84/360 cm/s, centred {RUNNING_BOX_S}-s box",
+                        running="wheel_pos angle (100 Hz), gradient x 59.84/360 cm/s, not filtered, at 2P frame times",
                         facemap=dict(paramset=FACEMAP_PARAMSET, task_label=FACEMAP_LABEL, roi_no=0, n_components=N_SVD),
                         cellreg=dict(cellreg_run_id=run_id, global_id_source=gsrc)))
 """)
@@ -1277,7 +1276,7 @@ one folder per recording). For every ROS-1841 recording we compare each array:
 
 * identical by construction: unit ids, global ids, image ids, tiers, trial times, responses;
 * close: the aligned coordinates (the same CellReg centroids, stored rounded in the database);
-* different on purpose: running (centred window, cm/s), pupil and gaze (rim fit set 12 and glint
+* different on purpose: running (unfiltered, cm/s), pupil and gaze (rim fit set 12 and glint
   set 3 instead of the DLC-marker fit and the DLC glint). FaceMap is identical where the camera clock and window are
   the same; the correlation shows how much the window shift changes it.
 """)
@@ -1338,8 +1337,8 @@ md(r"""
 float precision: the neural side of the export is Leon's.
 
 The behaviour differs on purpose:
-* **Running** correlates at r ≈ 0.8–0.9: the 2.5-s box is now centred instead of ahead of each sample, and the unit is
-  cm/s instead of deg/s.
+* **Running** correlates less than the other columns: here it is the unfiltered wheel speed, Leon's is a 2.5-s box ahead
+  of each sample (one trial late, section 8.1), and the unit is cm/s instead of deg/s.
 * **FaceMap** columns are identical (r = 1.000) except in recordings whose camera clock changed and in the 15 segments
   whose 4-frame row shift is corrected.
 * **Pupil size** agrees at r ≈ 0.97–0.99. Here the rim fit and its outlier rejection replace his ellipse on the DLC
@@ -1655,7 +1654,7 @@ md(r"""
 | glint | DLC `IR`, likelihood ≥ 0.9 | `CorrectedGlint` set 3, sources 1–2 | r ≈ 0.9–0.99 (gaze) |
 | outlier rejection | set-10 acceptance on his DLC-marker fit | set-12 acceptance (rim, axis, temporal, spatial gate); rejected frames never used | — |
 | eye angles | — | set-12 3D eye model, `meta/export/eye.npz` | new |
-| running | box ahead of the sample, deg/s | centred box, cm/s | r ≈ 0.85; ×1/6.0 |
+| running | 2.5-s box ahead of the sample, deg/s | unfiltered, cm/s | lower r (see section 14); ×1/6.0 |
 | gratings | `<mouse>_MG_*.npy/npz`, 6 mice, `roi_group` | the same layout from `Readout.Cell` read-out 2, all 11 mice; corrected behaviour keys | identical responses and neurons for his 6 mice |
 | behaviour window | `[on, on+n)` | `[on+3, on+3+n)`, the neurons' window (`BEHAVIOR_OFFSET = RESPONSE_OFFSET`) | behaviour and responses on the same frames |
 | behaviour, pupil statistics | per recording | pooled per animal; columns 0–2 stored minus the pooled median | `make_pooledcentered_tree.py` accepts the tree; day-to-day differences kept |
