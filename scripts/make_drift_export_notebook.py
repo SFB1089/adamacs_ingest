@@ -45,7 +45,7 @@ the fix and says so:
 | glint | DLC `IR` marker, likelihood ≥ 0.9 | `CorrectedGlint` set **3** (image detection, DLC fallback; re-detections excluded) |
 | face motion | Leon's `*_face_cam_concatenate_proc.npy` files | `roselab_facemap.FacialSignal` (the same runs; 15 segments corrected by 4 frames) |
 | running speed | 2.5-s box **ahead** of each sample, deg/s | 2.5-s box **centred** on each sample, cm/s |
-| behaviour window | stimulus frames `[on, on+n)` | the response window `[on+3, on+3+n)` (settable) |
+| behaviour window | stimulus frames `[on, on+n)` | the same: the stimulus frames `[on, on+n)`, set by the hardware onset/offset events |
 | ROI QC | none | flag `roi_qc_rejected` per neuron (no neuron is dropped) |
 | behaviour and pupil statistics | per recording | **pooled per animal**, identical in every recording; columns 0–2 stored centred (section 10) |
 
@@ -207,8 +207,15 @@ md(r"""
 ## 4. Which cells: curation, soma masks, ROI QC
 
 **Curation.** A recording can be segmented more than once. `imaging.Curation` holds every result; `paramset_idx = 10`
-is the lab's suite2p parameter set, and the **highest `curation_id`** is the latest curation. Always restrict both
-`paramset_idx` and `curation_id`: below `Curation`, every table holds rows of every curation.
+is the lab's suite2p parameter set. Always restrict both `paramset_idx` and `curation_id`: below `Curation`, every
+table holds rows of every curation.
+
+**The export uses Leon's curation of each recording**, pinned in `LEON_CURATIONS`, not the latest one: a later
+re-curation must not silently change the neurons. Leon's curation is the one whose soma masks, in mask order, equal the
+`unit_ids` of his export; where two curations have the same soma set (14 recordings of ROS-2210, ROS-2328, ROS-2357 and
+ROS-2359, where a curation 3 changed nothing in the soma set), the earlier one, from which his export was made, is
+pinned. The CellReg runs registered those same curations, and `roselab_responsiveness` holds them. Checked against
+his files on 2026-11-30: a match in 117 of 117 recordings.
 
 **Cells.** A neuron is an ROI (`mask`) of that curation whose `MaskClassification.MaskType.mask_type` is `soma`.
 They are ordered by `mask` id, and that order is the neuron axis of every array in the export.
@@ -222,8 +229,38 @@ code(r"""
 # DEF: curation and cells
 PARAMSET = 10
 
+LEON_CURATIONS = {
+    # ROS-1841
+    "scan9FOWAIBH": 2, "scan9FOXK90S": 2, "scan9FOYO7M7": 2, "scan9FOZV4RF": 2, "scan9FP12UVN": 2, "scan9FP28QH0": 2, "scan9FP3GJAU": 2, "scan9FP4MQR4": 2, "scan9FP5TKME": 1, "scan9FP70H97": 1, "scan9FP874OV": 1,
+    # ROS-1881
+    "scan9FPZHKKB": 2, "scan9FQ0NVS3": 2, "scan9FQ1UYJD": 2, "scan9FQ31TM8": 2, "scan9FQ48PAL": 2, "scan9FQ5FVHB": 2, "scan9FQ6MJO2": 2, "scan9FQ7T8SV": 2, "scan9FQ8ZWWD": 2, "scan9FQA70LL": 2, "scan9FQBDT3L": 2,
+    # ROS-1907
+    "scan9FQ6Q1RR": 2, "scan9FQ7WXQ2": 2, "scan9FQ93FLP": 2, "scan9FQAAF5W": 2, "scan9FQBHINX": 2, "scan9FQCO6IA": 2, "scan9FQDV0CQ": 2, "scan9FQF21DP": 2, "scan9FQG8NO0": 2, "scan9FQHGOI3": 2, "scan9FQIMS2M": 2,
+    # ROS-1912
+    "scan9FQ6RW65": 2, "scan9FQ7YRWD": 2, "scan9FQ95HJ7": 2, "scan9FQACAG8": 2, "scan9FQBJFU7": 2, "scan9FQCR21N": 2, "scan9FQDWW8T": 2, "scan9FQF42BW": 2, "scan9FQGALK3": 2, "scan9FQHIHSR": 2, "scan9FQIOMIX": 2,
+    # ROS-1985
+    "scan9FS204TD": 7, "scan9FS3754E": 7, "scan9FS4E3YY": 7, "scan9FS5KNYT": 7, "scan9FS6T2WK": 7, "scan9FS7YFS0": 7, "scan9FS9553U": 7,
+    # ROS-2209
+    "scan9FXG08PJ": 2, "scan9FXH73GA": 2, "scan9FXIDV52": 2, "scan9FXJKSDL": 2, "scan9FXKRKP2": 2, "scan9FXLYHG6": 2, "scan9FXN5CW3": 2, "scan9FXOC6GA": 2, "scan9FXPJ7FD": 2, "scan9FXQPWW9": 2, "scan9FXRWPWM": 2,
+    # ROS-2210
+    "scan9FXG2QE1": 3, "scan9FXH9KOS": 3, "scan9FXIGDSE": 2, "scan9FXJNABY": 2, "scan9FXKU25C": 2, "scan9FXM0Z3V": 2, "scan9FXN7UFU": 2, "scan9FXOEPX1": 2, "scan9FXPLPAO": 2, "scan9FXQSGDM": 2, "scan9FXRZ7IQ": 2,
+    # ROS-2328
+    "scan9G1EWD9V": 2, "scan9G1G37WY": 3, "scan9G1HA8N7": 3, "scan9G1IGWBH": 3, "scan9G1JNS8Z": 3, "scan9G1KUNUJ": 3, "scan9G1M1JZG": 3, "scan9G1N8H67": 3, "scan9G1OFAV9": 2, "scan9G1PMH2S": 2, "scan9G1QT19K": 2,
+    # ROS-2356
+    "scan9G2CU04I": 2, "scan9G2E141Z": 2, "scan9G2F7UVD": 2, "scan9G2GEPV7": 2, "scan9G2HLHF1": 2, "scan9G2ISHXX": 3, "scan9G2JZAI6": 2, "scan9G2L66VU": 2, "scan9G2MD2O0": 2, "scan9G2NJVO2": 2, "scan9G2OQSVH": 2,
+    # ROS-2357
+    "scan9G2MZC26": 2, "scan9G2O67I0": 2, "scan9G2PD35D": 2, "scan9G2QJP25": 2, "scan9G2RQSSM": 2, "scan9G2SXO3R": 2, "scan9G2U4IZB": 2, "scan9G2VBE8E": 2, "scan9G2WHDT1": 2, "scan9G2XO952": 2, "scan9G2YV15T": 2,
+    # ROS-2359
+    "scan9G2CXG5Y": 2, "scan9G2E49TY": 2, "scan9G2FB3NH": 2, "scan9G2GI01R": 2, "scan9G2HOTG3": 2, "scan9G2IVPGQ": 3, "scan9G2K2LCY": 2, "scan9G2L9HHF": 2, "scan9G2MGARK": 2, "scan9G2NNB6X": 2, "scan9G2OU1XX": 2,
+}
+
+def curation_of(rec):
+    "Key of the curation this export uses for one recording: Leon's (LEON_CURATIONS), never just the latest."
+    key = {"session_id": rec["session_id"], "scan_id": rec["scan_id"]}
+    return dict(key, paramset_idx=PARAMSET, curation_id=int(LEON_CURATIONS[rec["scan_id"]]))
+
 def latest_curation(rec):
-    "Key of the latest curation (highest curation_id) of paramset 10 for one recording."
+    "Key of the latest curation (highest curation_id) of paramset 10 for one recording (for comparison only)."
     key = {"session_id": rec["session_id"], "scan_id": rec["scan_id"]}
     cid = max((imaging.Curation & key & {"paramset_idx": PARAMSET}).fetch("curation_id"))
     return dict(key, paramset_idx=PARAMSET, curation_id=int(cid))
@@ -242,7 +279,7 @@ def cells_of(cur):
 
 code(r"""
 rec0 = recordings_of("ROS-1841")[0]
-cur0 = latest_curation(rec0); print(cur0)
+cur0 = curation_of(rec0); print(cur0, '| latest:', latest_curation(rec0)['curation_id'])
 cells0 = cells_of(cur0)
 print(len(imaging.Segmentation.Mask & cur0), "ROIs,", len(cells0), "soma,", int(cells0.roi_qc_rejected.sum()), "rejected by ROI QC")
 cells0.head()
@@ -483,8 +520,10 @@ they sat at 0–12, 503–512 and 1003. On this export set `behavior_components`
 
 Each signal has its own clock. The treadmill is sampled at 2 kHz on the DAQ clock; the eye/face camera runs at 60 Hz
 and its frames must first be given DAQ times (8.2). Then every signal is averaged into 2P frames, and each trial takes
-the mean over its window. **The behaviour window is the response window** `[on+3, on+3+n)`, so that behaviour and
-response describe the same moments. Leon used `[on, on+n)`; set `BEHAVIOR_OFFSET = 0` to reproduce that.
+the mean over its window. **The behaviour window is the stimulus window** `[on, on+n)`, as in Leon's export: it is
+set by the hardware events (image onset on the DAQ, 2P frame clock) and is not shifted to the response latency. The
+response window `[on+3, on+3+n)` is a property of the neural read-out (calcium delay), not of when behaviour happened;
+shifting behaviour by it would also put part of each image's own pupil light response into that trial's pupil value.
 
 ### 8.1 Running speed
 
@@ -497,7 +536,7 @@ notebook 25 reproduces his values this way at r = 1.000). He reported deg/s (6.0
 
 code(r"""
 # DEF: running
-BEHAVIOR_OFFSET = 3
+BEHAVIOR_OFFSET = 0              # behaviour window [on, on+n): hardware timing, no response-latency shift
 WHEEL_CM_PER_DEG = 59.84 / 360.0
 RUNNING_BOX_S = 2.5
 
@@ -823,7 +862,7 @@ BEHAVIOR_FIELDS = (["running_speed", "pupil_size", "pupil_size_derivative"]
 def build_recording(mouse, rec, run_id, roi_group_ok=None, verbose=True):
     "Everything of one recording, as arrays in memory (nothing written)."
     t0 = time.time(); say = (lambda *a: print(f"  [{time.time()-t0:5.0f} s]", *a)) if verbose else (lambda *a: None)
-    cur = latest_curation(rec); cells = cells_of(cur)
+    cur = curation_of(rec); cells = cells_of(cur)
     ft = frame_times_2p(rec); tr = image_trials(rec, ft)
     n = int(tr.off_frame[0] - tr.on_frame[0] + 2)
     act = activity(cur)
@@ -980,7 +1019,7 @@ def write_recording(r, root, pooled, tracked=None, write_images=None):
                       ("cell_motor_coordinates_aligned", r["aligned"]), ("roi_qc_rejected", cells["roi_qc_rejected"].to_numpy()),
                       ("tracked_in_all_sessions", tracked)]:
         _save(f"{N}/{name}.npy", arr)
-    _json(f"{N}/header.json", {"n_neurons": nn, "unit_ids": "Segmentation.Mask.mask (soma, latest curation)",
+    _json(f"{N}/header.json", {"n_neurons": nn, "unit_ids": "Segmentation.Mask.mask (soma, Leon's curation)",
           "global_unit_ids": "CellReg cell_index (-1 = no cell)", "cellreg_run_id": r["cellreg_run_id"],
           "global_id_source": r["global_source"], "cell_motor_coordinates": "ROI centre in this recording (px)",
           "cell_motor_coordinates_aligned": "CellReg registered centroid (px, common frame of the site)"})
@@ -1039,7 +1078,7 @@ code(r"""
 def export_mouse(mouse, root=None, write=True, verbose=True):
     root = root or EXPORT_ROOT
     recs = recordings_of(mouse); run_id = cellreg_run(mouse)
-    curs = [latest_curation(x) for x in recs]
+    curs = [curation_of(x) for x in recs]
     unresolved = [c for c in curs if run_members(run_id, c)[0] is None]
     rg_ok = roi_group_carries_run(run_id, curs) if unresolved else None
     if verbose:
@@ -1107,7 +1146,7 @@ one folder per recording). For every ROS-1841 recording we compare each array:
 
 * identical by construction: unit ids, global ids, image ids, tiers, trial times, responses;
 * close: the aligned coordinates (the same CellReg centroids, stored rounded in the database);
-* different on purpose: running (centred window, cm/s, behaviour window), pupil and gaze (rim fit set 12 and glint
+* different on purpose: running (centred window, cm/s), pupil and gaze (rim fit set 12 and glint
   set 3 instead of the DLC-marker fit and the DLC glint). FaceMap is identical where the camera clock and window are
   the same; the correlation shows how much the window shift changes it.
 """)
@@ -1170,8 +1209,8 @@ float precision: the neural side of the export is Leon's.
 The behaviour differs on purpose:
 * **Running** correlates at r ≈ 0.8–0.9: the 2.5-s box is now centred instead of ahead of each sample, and the unit is
   cm/s instead of deg/s.
-* **FaceMap** columns correlate below 1 only because the window starts 3 frames later. With his window they are
-  identical (r = 1.000, checked when this notebook was written), except in recordings whose camera clock changed.
+* **FaceMap** columns are identical (r = 1.000) except in recordings whose camera clock changed and in the 15 segments
+  whose 4-frame row shift is corrected.
 * **Pupil size** agrees at r ≈ 0.97–0.99. Here the rim fit and its outlier rejection replace his ellipse on the DLC
   markers.
 * **The pupil–glint vector** changes most: the corrected glint (set 3, image detection) replaces the DLC `IR`
@@ -1276,7 +1315,6 @@ md(r"""
 | outlier rejection | set-10 acceptance on his DLC-marker fit | set-12 acceptance (rim, axis, temporal, spatial gate); rejected frames never used | — |
 | eye angles | — | set-12 3D eye model, `meta/export/eye.npz` | new |
 | running | box ahead of the sample, deg/s | centred box, cm/s | r ≈ 0.85; ×1/6.0 |
-| behaviour window | `[on, on+n)` | `[on+3, on+3+n)` (`BEHAVIOR_OFFSET`) | matches the responses |
 | behaviour, pupil statistics | per recording | pooled per animal; columns 0–2 stored minus the pooled median | `make_pooledcentered_tree.py` accepts the tree; day-to-day differences kept |
 | ROI QC | — | `roi_qc_rejected` flag | no neuron removed |
 | tracked neurons | computed downstream | `tracked_in_all_sessions` flag | — |
