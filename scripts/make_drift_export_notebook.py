@@ -45,7 +45,7 @@ the fix and says so:
 | glint | DLC `IR` marker, likelihood ≥ 0.9 | `CorrectedGlint` set **3** (image detection, DLC fallback; re-detections excluded) |
 | face motion | Leon's `*_face_cam_concatenate_proc.npy` files | `roselab_facemap.FacialSignal` (the same runs; 15 segments corrected by 4 frames) |
 | running speed | 2.5-s box **ahead** of each sample, deg/s | 2.5-s box **centred** on each sample, cm/s |
-| behaviour window | stimulus frames `[on, on+n)` | the same: the stimulus frames `[on, on+n)`, set by the hardware onset/offset events |
+| behaviour window | stimulus frames `[on, on+n)` | the neurons' response window `[on+3, on+3+n)` (Leon's OASIS rule), so behaviour and responses cover the same frames |
 | ROI QC | none | flag `roi_qc_rejected` per neuron (no neuron is dropped) |
 | behaviour and pupil statistics | per recording | **pooled per animal**, identical in every recording; columns 0–2 stored centred (section 10) |
 
@@ -68,8 +68,9 @@ DataJoint (restrict `&`, join `*`, `fetch`), and every table is introduced where
 12. Export a whole mouse; tracked neurons
 13. Cross-check against Leon's export
 14. Export all 11 mice
-15. What is not in the database
-16. Differences from Leon's export, in one table
+15. Moving gratings
+16. What is not in the database
+17. Differences from Leon's export, in one table
 """)
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -254,10 +255,40 @@ LEON_CURATIONS = {
     "scan9G2CXG5Y": 2, "scan9G2E49TY": 2, "scan9G2FB3NH": 2, "scan9G2GI01R": 2, "scan9G2HOTG3": 2, "scan9G2IVPGQ": 3, "scan9G2K2LCY": 2, "scan9G2L9HHF": 2, "scan9G2MGARK": 2, "scan9G2NNB6X": 2, "scan9G2OU1XX": 2,
 }
 
+LEON_GRATING_CURATIONS = {
+    # grating recordings (section 15). Pinned 2026-12-01; for ROS-1841/1881/1907/1912/2209/2210 these reproduce
+    # Leon's MG files (2026-07-28) exactly; the other mice have no Leon grating file.
+    # ROS-1841
+    "scan9FOW97IH": 2, "scan9FOXFZU7": 2, "scan9FOYMXRV": 2, "scan9FOZTUXM": 2, "scan9FP10TG0": 2, "scan9FP27GRW": 2, "scan9FP3F7XZ": 2, "scan9FP4LGL7": 2, "scan9FP5SA53": 1, "scan9FP6Z78A": 2, "scan9FP85U47": 2,
+    # ROS-1881
+    "scan9FPZGABI": 2, "scan9FQ0MLVT": 2, "scan9FQ1TN3R": 2, "scan9FQ30DXR": 2, "scan9FQ47DOQ": 2, "scan9FQ5EL8J": 2, "scan9FQ6L935": 2, "scan9FQ7RT6T": 2, "scan9FQ8YMPQ": 2, "scan9FQA5Q0T": 2, "scan9FQBCJ7R": 2,
+    # ROS-1907
+    "scan9FQ6ORGR": 2, "scan9FQ7VNTV": 2, "scan9FQ924MO": 2, "scan9FQA94SV": 2, "scan9FQBG8LX": 2, "scan9FQCMVDU": 2, "scan9FQDTQ43": 2, "scan9FQF0QNN": 2, "scan9FQG7DLV": 2, "scan9FQHF2GA": 2, "scan9FQILHSU": 2,
+    # ROS-1912
+    "scan9FQ6QMCV": 2, "scan9FQ7XHLG": 2, "scan9FQ947NA": 2, "scan9FQAAZGR": 2, "scan9FQBI4JT": 2, "scan9FQCOQ9Z": 2, "scan9FQDVLB5": 2, "scan9FQF2SI8": 2, "scan9FQG9AK3": 2, "scan9FQHH7NI": 2, "scan9FQINCN2": 2,
+    # ROS-1985
+    "scan9FS1YUW8": 11, "scan9FS35TLD": 11, "scan9FS4CTLG": 11, "scan9FS5JBLE": 11, "scan9FS6RRU9": 11, "scan9FS7X4NO": 11, "scan9FS93TZW": 11,
+    # ROS-2209
+    "scan9FXFYEC8": 2, "scan9FXH590D": 2, "scan9FXIC1IY": 2, "scan9FXJIWMY": 2, "scan9FXKPQIF": 2, "scan9FXLWNPA": 2, "scan9FXN3IPQ": 2, "scan9FXOAC1L": 2, "scan9FXPHD1F": 2, "scan9FXQO1XV": 2, "scan9FXRUVU5": 2,
+    # ROS-2210
+    "scan9FXG0VVY": 3, "scan9FXH7Q7S": 3, "scan9FXIEJB0": 3, "scan9FXJLGRO": 3, "scan9FXKS97U": 3, "scan9FXLZ4E8": 3, "scan9FXN5ZMV": 3, "scan9FXOCW4E": 3, "scan9FXPJWQQ": 3, "scan9FXQQNJO": 3, "scan9FXRXCY7": 3,
+    # ROS-2328
+    "scan9G1EUK4K": 1, "scan9G1G1D9J": 1, "scan9G1H892U": 1, "scan9G1IF2CP": 1, "scan9G1JLXWQ": 1, "scan9G1KSSUJ": 1, "scan9G1LZPV1": 1, "scan9G1N6LH6": 1, "scan9G1ODG64": 1, "scan9G1PKB9H": 1, "scan9G1QR6NZ": 1,
+    # ROS-2356
+    "scan9G2CSFL5": 1, "scan9G2DZJ7Z": 1, "scan9G2F6ACO": 1, "scan9G2GD47Y": 1, "scan9G2HJV2L": 1, "scan9G2IQWCK": 1, "scan9G2JXONW": 1, "scan9G2L4KW0": 1, "scan9G2MBFMK": 1, "scan9G2NIAZK": 1, "scan9G2OP5CQ": 1,
+    # ROS-2357
+    "scan9G2MXQGZ": 1, "scan9G2O4MD5": 1, "scan9G2PBI5G": 1, "scan9G2QI45O": 1, "scan9G2RP6GW": 1, "scan9G2SW2NR": 1, "scan9G2U2WUN": 1, "scan9G2V9S5Q": 1, "scan9G2WFSJ6": 1, "scan9G2XMMSB": 1, "scan9G2YTG2U": 1,
+    # ROS-2359
+    "scan9G2CVV8W": 1, "scan9G2E2P6U": 1, "scan9G2F9IQG": 1, "scan9G2GGDYN": 1, "scan9G2HN855": 1, "scan9G2IU41B": 1, "scan9G2K0Z9S": 1, "scan9G2L7WCH": 1, "scan9G2MEPAW": 1, "scan9G2NLR18": 1, "scan9G2OSG3H": 1,
+}
+
 def curation_of(rec):
-    "Key of the curation this export uses for one recording: Leon's (LEON_CURATIONS), never just the latest."
+    "Key of the curation this export uses for one recording: Leon's (LEON_CURATIONS, LEON_GRATING_CURATIONS), never just the latest."
     key = {"session_id": rec["session_id"], "scan_id": rec["scan_id"]}
-    return dict(key, paramset_idx=PARAMSET, curation_id=int(LEON_CURATIONS[rec["scan_id"]]))
+    cid = LEON_CURATIONS.get(rec["scan_id"], LEON_GRATING_CURATIONS.get(rec["scan_id"]))
+    if cid is None:
+        raise KeyError(f"{rec['scan_id']}: no pinned curation (add it to LEON_CURATIONS or LEON_GRATING_CURATIONS)")
+    return dict(key, paramset_idx=PARAMSET, curation_id=int(cid))
 
 def latest_curation(rec):
     "Key of the latest curation (highest curation_id) of paramset 10 for one recording (for comparison only)."
@@ -381,7 +412,7 @@ onset frame**: frames `[on+3, on+3+n)`. The 3-frame offset (0.1 s) skips the del
 in mask order. The values are the deconvolved activity in arbitrary units, as Leon exported them.
 
 **Onset source (switch).** `ONSET_SOURCE = "event"` (default) uses the logged image events, as above: response window
-`[on+3, on+3+n)`, behaviour window `[on, on+n)`. `ONSET_SOURCE = "photodiode"` uses the physical screen onset instead:
+`[on+3, on+3+n)`, and the behaviour window is the same. `ONSET_SOURCE = "photodiode"` uses the physical screen onset instead:
 both windows are the `n` frames starting with the first 2P frame at or after the photodiode onset; trials without one
 fall back to the event + `DISPLAY_LATENCY_S` (0.1 s, the measured 80–120 ms). An oracle sweep over all 56 recordings
 with a robust photodiode found the best response window on photodiode onsets starts at 0 s (0.47–0.6 s long) and
@@ -393,6 +424,7 @@ code(r"""
 # DEF: responses
 TRACE = "suite2p_deconvolution"
 RESPONSE_OFFSET = 3              # frames between image onset and the response window
+BEHAVIOR_OFFSET = RESPONSE_OFFSET  # behaviour on the neurons' window (Leon's OASIS rule)
 ONSET_SOURCE = "event"           # "event": Leon's windows on the logged events | "photodiode": physical screen onsets
 DISPLAY_LATENCY_S = 0.1          # photodiode mode: event -> screen latency for trials without a photodiode onset
 
@@ -512,14 +544,15 @@ soma classification changed). This holds for every recording of ROS-2209 and ROS
 the last recording of ROS-2356 and of ROS-2359. `run_members` checks the pixels in the database and then uses the
 run's members of the registered curation.
 
-**Unresolved columns.** For 14 recordings the database could not tie the run's column to a curation (ROS-1841: 1,
-ROS-1985: 2, ROS-2357: all 11; `CellRegRun.UnresolvedColumn` says why), so `CellRegResult.Member` has no rows for
-them. There the export falls back to `Segmentation.Mask.roi_group`, the cross-session id stored on each ROI. It
-checks first that `roi_group` carries this run's ids on the recordings where both exist (`global_id_source =
-'roi_group'`). ROS-2357 has no such recording, so its ids cannot be checked inside the database
-(`'roi_group_unverified'`); they equal Leon's exported ids (section 14). `roi_group` is a single
-column that later runs can overwrite: for ROS-2356 and ROS-2359 it now holds the ids of a later run, so there the run
-membership is the right source and `roi_group` is not.
+**Unresolved columns.** For 2 natural-image recordings the database cannot tie the run's column to a curation of
+paramset 10 (ROS-1841 scan9FP5TKME; ROS-1985 scan9FS3754E, which the run tied to paramset 111;
+`CellRegRun.UnresolvedColumn` says why), so `CellRegResult.Member` has no rows for them. There the export falls back to
+`Segmentation.Mask.roi_group`, the cross-session id stored on each ROI. It checks first that `roi_group` carries this
+run's ids on the recordings where both exist (`global_id_source = 'roi_group'`). `roi_group` is a single column that
+later runs can overwrite: for ROS-2356 and ROS-2359 it now holds the ids of a later run, so there the run membership
+is the right source and `roi_group` is not. (On 2026-12-01, 17 columns of the ROS-1985 and ROS-2357 runs that had been
+left unresolved were resolved in `roselab_cell_registration`: ROS-2357's by `roi_group_match`, ROS-1985's by the file's
+own centroids, `resolution_method = 'manual'`. The ids did not change; they equal Leon's.)
 """)
 
 code(r"""
@@ -613,10 +646,11 @@ they sat at 0–12, 503–512 and 1003. On this export set `behavior_components`
 
 Each signal has its own clock. The treadmill is sampled at 2 kHz on the DAQ clock; the eye/face camera runs at 60 Hz
 and its frames must first be given DAQ times (8.2). Then every signal is averaged into 2P frames, and each trial takes
-the mean over its window. **The behaviour window is the stimulus window** `[on, on+n)`, as in Leon's export: it is
-set by the hardware events (image onset on the DAQ, 2P frame clock) and is not shifted to the response latency. The
-response window `[on+3, on+3+n)` is a property of the neural read-out (calcium delay), not of when behaviour happened;
-shifting behaviour by it would also put part of each image's own pupil light response into that trial's pupil value.
+the mean over its window. **The behaviour window is the neurons' response window** `[on+3, on+3+n)` (decided
+2026-12-01: "the response window for behavior and neuron needs to be the same; use Leon's rule for OASIS"). Behaviour
+and responses of a trial therefore cover exactly the same 2P frames. Leon's own export averaged behaviour over the
+stimulus frames `[on, on+n)`, 3 frames (0.1 s) earlier; `BEHAVIOR_OFFSET` in section 6 sets the offset. Note that the
+pupil value of a trial now includes the start of that image's own pupil light response.
 
 ### 8.1 Running speed
 
@@ -633,7 +667,7 @@ export here is on time.
 
 code(r"""
 # DEF: running
-BEHAVIOR_OFFSET = 0              # behaviour window [on, on+n): hardware timing, no response-latency shift
+# BEHAVIOR_OFFSET (behaviour window [on+BEHAVIOR_OFFSET, +n)) is set in the responses cell (section 6).
 WHEEL_CM_PER_DEG = 59.84 / 360.0
 RUNNING_BOX_S = 2.5
 
@@ -679,10 +713,10 @@ code(r"""
 FACEMAP_PARAMSET, FACEMAP_LABEL = "leon_site_concat_2026", "images"   # Leon's site run (one SVD basis per site)
 UNSAVED_TRIGGERS, UNSAVED_TOLERANCE = 121, 5
 
-def face_segment(rec):
-    "Key (facemap_task_id, segment_index) of this recording in Leon's site FaceMap run."
+def face_segment(rec, label=FACEMAP_LABEL):
+    "Key (facemap_task_id, segment_index) of this recording in Leon's site FaceMap run ('images' or 'gratings')."
     q = facemap.FacemapTask * facemap.FacemapTask.Video & {"session_id": rec["session_id"], "scan_id": rec["scan_id"]} \
-        & {"facemap_paramset": FACEMAP_PARAMSET, "task_label": FACEMAP_LABEL}
+        & {"facemap_paramset": FACEMAP_PARAMSET, "task_label": label}
     return q.proj().fetch1()
 
 def choose_sync_method(rows):
@@ -1352,7 +1386,7 @@ Cross-check over all 117 recordings (run on 2026-11-27 with the code above, writ
 changed later); checked in the database by `run_members`. ‡ `roi_group`, which the database cannot check for ROS-2357
 (section 7). "ids, tiers, times identical": unit ids, global ids, image ids, tiers and trial times all equal Leon's.
 "tracked in all" equals Leon's count of global neurons for every mouse. Correlations are over trials (4,900 per
-recording), this export vs his. Gaze is NaN for ROS-2328 scan9G1OFAV9 (no glint, section 15).
+recording), this export vs his. Gaze is NaN for ROS-2328 scan9G1OFAV9 (set 3 rejected its glint, section 16).
 """)
 
 code(r"""
@@ -1364,7 +1398,219 @@ if RUN_ALL:
 
 # ----------------------------------------------------------------------------------------------------------------
 md(r"""
-## 15. What is not in the database
+## 15. Moving gratings
+
+The drift model is also compared with **drifting-grating responses** (drift-model requirements, item 9). Each
+imaging day has a grating recording beside the natural-image one: 12 directions × 15 repeats. Gratings are exported
+**on their own**, as in Leon's `61_Leon_MovingGratings_Export`. They have their own CellReg run and their own
+tracked neurons, with no link to the natural-image ids. Per mouse, the section writes `<root>/<mouse>_gratings/`:
+
+| file | content |
+|---|---|
+| `<mouse>_MG_results.npy` | float64 (grating session, neuron, direction, trial, channel): channel 0 = stimulus, 1 = control (Leon's layout) |
+| `<mouse>_MG_behavior.npz` | `orientations`, `scans`, `grating_global_ids` (the neuron axis), `masks`, `roi_qc_rejected`, behaviour per (session, direction, trial), provenance |
+| `scan days.tsv` | each grating session with the natural-image session of the same day and the day number |
+
+**Neurons** follow Leon's rule (`get_indices` → `neuron_only_indices`): the CellReg cells present **and soma in
+every** grating recording of the site, in ascending `cell_index`. They come from the **`<site>_Gratings_CR`**
+CellReg run:
+* the newest such run of the mouse;
+* except ROS-1907, where Leon's file used the 2024-10-08 run (`LEON_GRATING_RUNS`).
+
+Membership is read as in section 7: `CellRegResult.Member`, a pixel-identical earlier curation, or `roi_group` for
+an unresolved column, after checking that `roi_group` carries the run. The curation of each recording is pinned in
+`LEON_GRATING_CURATIONS` (`curation_of`): the latest one, as in Leon's `define_scans`, which reproduces his files.
+
+**Responses** come straight from `roselab_responsiveness`: `Readout.Cell` with `trace_source = 'oasis'`,
+`event_selector = 'gratings'`, `readout_idx = 2`. This is Leon's grating read-out (`get_t_activity`, offset 0):
+* `trial_resp`: OASIS mean over frames [on, on + n);
+* `trial_base`: the same length ending one frame before onset, [on − n − 1, on − 1);
+* n = off − on + 2 of the first trial; DataJoint event times.
+
+Trials are ordered by onset (`EventSet.Onset.onset_idx`) and grouped by direction label, repeats in onset order.
+
+**Direction labels.** `orientations` holds the stored labels L (Bonsai `Moving_Gratings:<L>`): the motion direction,
+clockwise. The agreed tuning angle is θ = (90 − L) mod 360, and the bar orientation is (90 − L) mod 180.
+
+**Behaviour** per (session, direction, trial), over the same window [on, on + n), with the corrections of section 8.
+These replace Leon's `speed`, `pupil_*` and `facemotion_*`:
+* `speed_cm_s`;
+* `pupil_size_px` and `pupil_delta_size_px` (set 12);
+* `pupil_minus_glint_x_px` and `pupil_minus_glint_y_px` (glint set 3);
+* `eye_azimuth_deg` and `eye_elevation_deg`;
+* `face_motion_energy`, from FaceMap's grating site run;
+* `gaze_interp_frac`.
+""")
+
+code(r"""
+# DEF: gratings
+DIRECTIONS = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330]
+N_REPEATS = 15
+GRATING_KEY = {"trace_source": "oasis", "event_selector": "gratings", "readout_idx": 2}
+LEON_GRATING_RUNS = {"ROS-1907": "f791ab4d19fa"}   # Leon's MG file (2026-07-28) used this run, not the newest
+
+def grating_recordings(mouse):
+    "The grating baseline recordings of the mouse's site, in recording order (Leon's selection with 'Gratings')."
+    site_sessions = session.SessionSameSite & {"same_site_id": SITES[mouse]}
+    q = (session.Session * scan.Scan * event.BehaviorRecording & site_sessions
+         & 'scan_notes LIKE "%Gratings%"' & 'scan_notes NOT LIKE "%Do not use!%"'
+         & 'recording_notes LIKE "%baseline%"')
+    return q.fetch("session_id", "scan_id", "subject", "session_datetime", as_dict=True, order_by="session_datetime")
+
+def grating_cellreg_run(mouse):
+    "The '<site>_Gratings_CR' run of the mouse: Leon's where it differs from the newest, else the newest."
+    q = cellreg.CellRegRun & {"subject": mouse} & f'result_file LIKE "%{SITES[mouse]}_Gratings_CR/%"'
+    if mouse in LEON_GRATING_RUNS:
+        q &= f'cellreg_run_id LIKE "{LEON_GRATING_RUNS[mouse]}%"'
+    return q.fetch("cellreg_run_id", order_by="result_file_mtime DESC", limit=1)[0]
+
+def grating_neurons(mouse, run_id=None):
+    "(tracked cell_index list, per recording {cell_index: mask}, curations, run id, id source per recording)."
+    recs = grating_recordings(mouse); run_id = run_id or grating_cellreg_run(mouse)
+    curs = [curation_of(x) for x in recs]
+    unresolved = [c for c in curs if run_members(run_id, c)[0] is None]
+    rg_ok = roi_group_carries_run(run_id, curs) if unresolved else None
+    per, src = [], []
+    for c in curs:
+        cl = cells_of(c); g, _, s = global_ids(run_id, c, cl, rg_ok)
+        per.append({k: m for k, m in zip(g, cl["mask"]) if k >= 0}); src.append(s)
+    ids = sorted(set.intersection(*[set(d) for d in per]))
+    return ids, per, curs, run_id, src
+
+def by_direction(values, labels):
+    "(n_trials,) values in onset order -> (12 directions, 15 repeats), repeats in onset order, NaN-padded."
+    out = np.full((len(DIRECTIONS), N_REPEATS), np.nan)
+    for d, L in enumerate(DIRECTIONS):
+        idx = np.where(labels == L)[0][:N_REPEATS]; out[d, :len(idx)] = np.asarray(values, float)[idx]
+    return out
+
+def grating_labels(cur):
+    "Direction label of every grating trial in onset order (the read-out's own trial order)."
+    on = pd.DataFrame((resp.EventSet.Onset & cur & {"event_selector": "gratings"}).fetch("onset_idx", "condition", as_dict=True))
+    return on.sort_values("onset_idx").condition.astype(float).astype(int).to_numpy()
+
+def grating_trials(rec, ft):
+    "Grating presentations in onset order: direction label, onset and offset frame (event.Event, as read-out 2)."
+    q = event.Event & {"session_id": rec["session_id"], "scan_id": rec["scan_id"]} & 'event_type LIKE "Moving_Gratings:%"'
+    et, t_on, t_off = q.fetch("event_type", "event_start_time", "event_end_time", order_by="event_start_time")
+    return pd.DataFrame({"label": [int(s.split(";")[0].split(":")[1]) for s in et],
+                         "on_frame": nearest_frame(t_on.astype(float), ft), "off_frame": nearest_frame(t_off.astype(float), ft)})
+
+def grating_behaviour(rec, tr, ft, n):
+    "Behaviour per trial over [on, on + n), with the corrections of section 8; plus camera provenance."
+    win = np.clip(window_index(tr.on_frame, 0, n), 0, len(ft) - 1)
+    run = running_speed(rec, ft)
+    seg = face_segment(rec, "gratings"); row_t, video_t, cam = camera_times(seg)
+    pf, pinfo = pupil_frames(rec); nv = min(len(pf["size"]), len(video_t)); vt = video_t[:nv]
+    P = {k: to_2p(pf[k][:nv], vt, ft) for k in ("size", "size_derivative", "gaze_x", "gaze_y", "azimuth", "elevation", "interpolated")}
+    E = to_2p(face_frames(seg)["energy"], row_t, ft)
+    m = lambda x: np.nanmean(x[win], 1) if np.isfinite(x).any() else np.full(len(tr), np.nan)
+    beh = dict(speed_cm_s=m(run), pupil_size_px=m(P["size"]), pupil_delta_size_px=m(P["size_derivative"]),
+               pupil_minus_glint_x_px=m(P["gaze_x"]), pupil_minus_glint_y_px=m(P["gaze_y"]),
+               eye_azimuth_deg=m(P["azimuth"]), eye_elevation_deg=m(P["elevation"]), face_motion_energy=m(E),
+               gaze_interp_frac=m(P["interpolated"]))
+    return beh, cam, pinfo
+
+BEH_KEYS = ["speed_cm_s", "pupil_size_px", "pupil_delta_size_px", "pupil_minus_glint_x_px", "pupil_minus_glint_y_px",
+            "eye_azimuth_deg", "eye_elevation_deg", "face_motion_energy", "gaze_interp_frac"]
+
+def export_gratings(mouse, root=None, write=True, behaviour=True, run_id=None, verbose=True):
+    "Grating export of one mouse in Leon's MG layout (see the text above). Returns the arrays, day table and a summary."
+    ids, per, curs, run_id, src = grating_neurons(mouse, run_id)
+    gr = grating_recordings(mouse); S, N = len(gr), len(ids)
+    R = np.full((S, N, len(DIRECTIONS), N_REPEATS, 2), np.nan)
+    masks = np.full((S, N), -1); rejected = np.zeros((S, N), bool)
+    BEH = {k: np.full((S, len(DIRECTIONS), N_REPEATS), np.nan) for k in BEH_KEYS}
+    sync = []
+    for j, (rec, cur) in enumerate(zip(gr, curs)):
+        rows = {r["mask"]: r for r in (resp.Readout.Cell & cur & GRATING_KEY).fetch("mask", "trial_resp", "trial_base", as_dict=True)}
+        rej = set((dj.U("mask") & (imaging.RoiQC.Rejected & cur)).fetch("mask"))
+        labels = grating_labels(cur)
+        for y, g in enumerate(ids):
+            m = per[j][g]; masks[j, y] = m; rejected[j, y] = m in rej
+            R[j, y, :, :, 0] = by_direction(rows[m]["trial_resp"], labels)
+            R[j, y, :, :, 1] = by_direction(rows[m]["trial_base"], labels)
+        if behaviour:
+            ft = frame_times_2p(rec); tr = grating_trials(rec, ft)
+            assert np.array_equal(tr.label.to_numpy(), labels), f"{rec['scan_id']}: trial order differs between event.Event and EventSet"
+            beh, cam, _ = grating_behaviour(rec, tr, ft, int(tr.off_frame[0] - tr.on_frame[0] + 2))
+            for k in BEH_KEYS: BEH[k][j] = by_direction(beh[k], labels)
+            sync.append(cam["sync_method"])
+        else:
+            sync.append("")
+        if verbose: print(f"  {rec['scan_id']} (curation {cur['curation_id']}, ids from {src[j]}): {N} neurons")
+    ni_recs = recordings_of(mouse); first = ni_recs[0]["session_datetime"]
+    ni_by_date = {str(x["session_datetime"])[:10]: x["scan_id"] for x in ni_recs}
+    days = pd.DataFrame([{"Images Scan": ni_by_date.get(str(x["session_datetime"])[:10], ""), "Moving Gratings Scan": x["scan_id"],
+                          "Day": (x["session_datetime"] - first).days, "Date": str(x["session_datetime"])[:10]} for x in gr])
+    out = dict(results=R, orientations=np.array(DIRECTIONS), scans=np.array([x["scan_id"] for x in gr]),
+               grating_global_ids=np.array(ids), masks=masks, roi_qc_rejected=rejected,
+               curation_ids=np.array([c["curation_id"] for c in curs]), id_source=np.array(src),
+               cellreg_run_id=np.array(run_id), camera_sync_method=np.array(sync),
+               label_convention=np.array("orientations = stored label L, motion direction clockwise; tuning angle (90 - L) mod 360; bar orientation (90 - L) mod 180"),
+               response_definition=np.array("roselab_responsiveness.Readout.Cell, oasis, gratings, readout_idx 2: stimulus = mean over frames [on, on+n), control = [on-n-1, on-1), n = off-on+2 of the first trial"),
+               **(BEH if behaviour else {}))
+    if write:
+        d = os.path.join(root or EXPORT_ROOT, f"{mouse}_gratings"); os.makedirs(d, exist_ok=True)
+        np.save(f"{d}/{mouse}_MG_results.npy", R)
+        np.savez(f"{d}/{mouse}_MG_behavior.npz", **{k: v for k, v in out.items() if k != "results"})
+        days.to_csv(f"{d}/scan days.tsv", sep="\t", index=False)
+    summary = dict(mouse=mouse, run=run_id[:12], grating_sessions=S, neurons=N,
+                   ids_from_roi_group=int(sum(s.startswith("roi_group") for s in src)),
+                   roi_qc_rejected_entries=int(rejected.sum()), nan_responses=int(np.isnan(R[..., 0]).all((2, 3)).sum()))
+    return out, days, summary
+""")
+
+code(r"""
+resp = schema("responsiveness")
+t0 = time.time()
+mg, mg_days, mg_sum = export_gratings("ROS-2328")
+print(mg_sum, f"{time.time() - t0:.0f} s"); display(mg_days)
+""")
+
+md(r"""
+**Cross-check against Leon's grating files.** Leon's per-mouse files (`/datajoint-data/data/leonk/analysis/MG_results/`,
+2026-07-28) exist for six of the eleven mice. The cell below rebuilds each one from the database and compares it
+value by value. Expected:
+* the same scans, the same number of neurons, and every value equal (to float32 rounding);
+* for ROS-1907 only with the 2024 run of `LEON_GRATING_RUNS`: the newest run gives 116 neurons instead of 111, and
+  6 of Leon's rows then fall on different cells.
+
+Leon's later `_imgmatched` files (ROS-1985, ROS-2328) put grating responses on the natural-image neuron ids, through
+a joint image + grating CellReg run. That is a separate product and not reproduced here: gratings keep their own ids.
+""")
+
+code(r"""
+LEON_MG = "/datajoint-data/data/leonk/analysis/MG_results"
+if os.access(LEON_MG, os.R_OK):
+    rows = []
+    for mouse in SITES:
+        f = f"{LEON_MG}/{mouse}_MG_results.npy"
+        if not os.path.exists(f):
+            continue
+        L = np.load(f); LB = np.load(f"{LEON_MG}/{mouse}_MG_behavior.npz", allow_pickle=True)
+        ours, _, sm = export_gratings(mouse, write=False, behaviour=False, verbose=False)
+        same_shape = L.shape == ours["results"].shape
+        rows.append(dict(mouse=mouse, run=sm["run"], leon_neurons=L.shape[1], our_neurons=sm["neurons"],
+                         same_scans=list(LB["scans"]) == list(ours["scans"]),
+                         max_abs_diff=float(np.nanmax(np.abs(L - ours["results"]))) if same_shape else None))
+    display(pd.DataFrame(rows).set_index("mouse"))
+""")
+
+md(r"""
+**All 11 mice** (responses only, nothing written):
+""")
+
+code(r"""
+cov = []
+for mouse in SITES:
+    _, _, sm = export_gratings(mouse, write=False, behaviour=False, verbose=False); cov.append(sm)
+display(pd.DataFrame(cov).set_index("mouse"))
+""")
+
+# ----------------------------------------------------------------------------------------------------------------
+md(r"""
+## 16. What is not in the database
 
 Everything the export reads comes from the database, except these:
 
@@ -1374,14 +1620,13 @@ Everything the export reads comes from the database, except these:
    frames are in failing blocks, limit 30 %). Its `pupil_center` (gaze) is NaN and flagged; pupil size, eye angles and
    everything else are exported. Decided 2026-11-28: keep it so rather than relax the glint check.
 3. **CellReg columns not tied to a curation** (`CellRegRun.UnresolvedColumn`):
-   * ROS-1841 scan9FP5TKME: no curation matches the file's 1,280 centroids;
-   * ROS-1985 scan9FS7YFS0 and scan9FS9553U: 9 curations match, holding 2 different mask sets; scan9FS3754E
-     resolved to paramset 111 instead of 10;
-   * ROS-2357, all 11: the resolver compared against `roi_group` and found no match.
+   * ROS-1841, scan9FP5TKME (natural images) and scan9FP5SA53 (gratings): the run's file has one ROI more or fewer than
+     any curation in the database (1,280 vs 1,279; 1,034 vs 1,035), so the segmentation it used is not stored;
+   * ROS-1985, scan9FS3754E (natural images) and scan9FS5JBLE (gratings): the run is tied to paramset 111, whose masks
+     equal the paramset-10 curation exported here.
 
-   For these the export uses `roi_group`. It is checked against the run for ROS-1841 and ROS-1985; it cannot be
-   checked in the database for ROS-2357, whose ids still equal Leon's exported ones. Re-resolving these columns in
-   `roselab_cell_registration` would make every global id come from the run.
+   For these the export uses `roi_group`, checked against the run on the mouse's other recordings. The other columns
+   of these runs that were unresolved before (ROS-1985 ×6, ROS-2357 ×11) were resolved on 2026-12-01.
 4. **Which CellReg run is the analysis run.** Nothing in the database marks it. The export picks the newest
    `<site>_Natural Images_CR` run by its result-file name; `StableCell` / `RoiGroupProjection` exist but are not
    used for these sites.
@@ -1390,15 +1635,14 @@ Everything the export reads comes from the database, except these:
    50 × 50° warp, monitor size, and whether the eye camera was moved or refocused between sessions.
 7. **The lab's eye-data rules** (sets 12/3, exclusions) and the camera-clock rule are written in code (here and in
    `v1audit.eye_rules`, `adamacs.schemas.facemap`); the database stores every option, not the choice.
-8. **Grating responses for the same neurons** (requirements item 9) are in the database
-   (`roselab_responsiveness`, keyed by the same curations and masks) but are not exported by this notebook yet. With
-   them go the other grating items: the pairing of grating and natural-image recordings per day (item 10), the
-   orientation-label convention (item 11) and the spatial frequency checked against the rendered stimulus (item 12).
+8. **Which grating CellReg run Leon used.** ROS-1907's grating file came from the 2024-10-08 `Gratings_CR` run,
+   not the newest; nothing in the database records this (section 15, `LEON_GRATING_RUNS`).
+9. **Spatial frequency of the gratings** (requirements item 12) is not checked against the rendered stimulus here.
 """)
 
 # ----------------------------------------------------------------------------------------------------------------
 md(r"""
-## 16. Differences from Leon's export, in one table
+## 17. Differences from Leon's export, in one table
 
 | item | Leon (`inception_loops_input`) | this export | effect |
 |---|---|---|---|
@@ -1412,6 +1656,8 @@ md(r"""
 | outlier rejection | set-10 acceptance on his DLC-marker fit | set-12 acceptance (rim, axis, temporal, spatial gate); rejected frames never used | — |
 | eye angles | — | set-12 3D eye model, `meta/export/eye.npz` | new |
 | running | box ahead of the sample, deg/s | centred box, cm/s | r ≈ 0.85; ×1/6.0 |
+| gratings | `<mouse>_MG_*.npy/npz`, 6 mice, `roi_group` | the same layout from `Readout.Cell` read-out 2, all 11 mice; corrected behaviour keys | identical responses and neurons for his 6 mice |
+| behaviour window | `[on, on+n)` | `[on+3, on+3+n)`, the neurons' window (`BEHAVIOR_OFFSET = RESPONSE_OFFSET`) | behaviour and responses on the same frames |
 | behaviour, pupil statistics | per recording | pooled per animal; columns 0–2 stored minus the pooled median | `make_pooledcentered_tree.py` accepts the tree; day-to-day differences kept |
 | ROI QC | — | `roi_qc_rejected` flag | no neuron removed |
 | tracked neurons | computed downstream | `tracked_in_all_sessions` flag | — |
