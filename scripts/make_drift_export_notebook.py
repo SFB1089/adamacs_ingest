@@ -307,6 +307,14 @@ with `session_id`.
 
 **Tiers** follow the image id: `test` ≤ 100 (100 images shown 10× in every session), `validation` 101–623 (shown once in
 every session), `train` > 623 (each shown once in the whole experiment).
+
+**Photodiode.** The logged image event is when Bonsai *asked* for the image; the screen shows it 80–120 ms later. From
+November 2025 a photodiode on the screen is recorded in the aux file. For every recording where it is robust throughout
+(≥ 98 % of images detected overall and in every tenth of the recording, latency stable within one refresh), each valid
+physical onset is in `event.Event` as `event_type = 'aux_photodiode'` (start = physical onset, end = physical offset) and
+in `trial.TrialEvent`. `image_trials` matches them to the image events (onset within −0.15…+0.40 s of the event) as
+`t_on_diode` / `t_off_diode`; NaN where there is no diode or no valid onset. They are used only when
+`ONSET_SOURCE = "photodiode"` (section 6).
 """)
 
 code(r"""
@@ -338,7 +346,19 @@ def image_trials(rec, ft):
     tr["image_id"] = [image_number(s) for s in tr.frame_image_id]
     tr["tier"] = tier_of(tr.image_id.to_numpy())
     tr["on_frame"], tr["off_frame"] = nearest_frame(tr.t_on.to_numpy(), ft), nearest_frame(tr.t_off.to_numpy(), ft)
+    tr["t_on_diode"], tr["t_off_diode"] = photodiode_onsets(rec, tr.t_on.to_numpy())
     return tr
+
+def photodiode_onsets(rec, t_on):
+    "Physical on/off time (s) of each image from the 'aux_photodiode' events; NaN where there is none."
+    q = event.Event & {"session_id": rec["session_id"], "scan_id": rec["scan_id"]} & {"event_type": "aux_photodiode"}
+    on, off = (np.asarray(x, float) for x in q.fetch("event_start_time", "event_end_time", order_by="event_start_time"))
+    don, doff = np.full(len(t_on), np.nan), np.full(len(t_on), np.nan)
+    if len(on):
+        j = np.clip(np.searchsorted(on, t_on - 0.150), 0, len(on) - 1)
+        hit = (on[j] >= t_on - 0.150) & (on[j] <= t_on + 0.400)
+        don[hit], doff[hit] = on[j[hit]], off[j[hit]]
+    return don, doff
 """)
 
 code(r"""
@@ -359,12 +379,22 @@ The response of a neuron to one image is the **mean deconvolved activity over `n
 onset frame**: frames `[on+3, on+3+n)`. The 3-frame offset (0.1 s) skips the delay of the calcium signal. The trace is
 `imaging.Activity.Trace` with `extraction_method = 'suite2p_deconvolution'` (suite2p's OASIS), one row per ROI, fetched
 in mask order. The values are the deconvolved activity in arbitrary units, as Leon exported them.
+
+**Onset source (switch).** `ONSET_SOURCE = "event"` (default) uses the logged image events, as above: response window
+`[on+3, on+3+n)`, behaviour window `[on, on+n)`. `ONSET_SOURCE = "photodiode"` uses the physical screen onset instead:
+both windows are the `n` frames starting with the first 2P frame at or after the photodiode onset; trials without one
+fall back to the event + `DISPLAY_LATENCY_S` (0.1 s, the measured 80–120 ms). An oracle sweep over all 56 recordings
+with a robust photodiode found the best response window on photodiode onsets starts at 0 s (0.47–0.6 s long) and
+matches Leon's event window (median oracle −0.001); Leon's +3-frame offset on top of photodiode onsets is worse in 56 of
+56 recordings (−0.052). Section 6.1 shows the comparison for one recording.
 """)
 
 code(r"""
 # DEF: responses
 TRACE = "suite2p_deconvolution"
 RESPONSE_OFFSET = 3              # frames between image onset and the response window
+ONSET_SOURCE = "event"           # "event": Leon's windows on the logged events | "photodiode": physical screen onsets
+DISPLAY_LATENCY_S = 0.1          # photodiode mode: event -> screen latency for trials without a photodiode onset
 
 def activity(cur):
     "Deconvolved activity (n_neurons x n_frames) of the soma ROIs, in mask order."
@@ -374,6 +404,22 @@ def activity(cur):
 def window_index(on_frame, offset, n):
     "Frame indices (n_trials x n) of each trial's window [on+offset, on+offset+n)."
     return np.asarray(on_frame)[:, None] + offset + np.arange(n)[None, :]
+
+def windows(tr, ft, n, source=None):
+    '''Response and behaviour windows (frame indices, n_trials x n) and their description, for ONSET_SOURCE.
+    "event": [on+RESPONSE_OFFSET, +n) and [on+BEHAVIOR_OFFSET, +n), on = nearest frame of the logged event.
+    "photodiode": both [p, p+n), p = first frame at or after the photodiode onset (else event + DISPLAY_LATENCY_S).'''
+    source = source or ONSET_SOURCE
+    if source == "event":
+        return (window_index(tr.on_frame, RESPONSE_OFFSET, n), window_index(tr.on_frame, BEHAVIOR_OFFSET, n),
+                f"[on+{RESPONSE_OFFSET}, on+{RESPONSE_OFFSET}+n)", f"[on+{BEHAVIOR_OFFSET}, on+{BEHAVIOR_OFFSET}+n)")
+    if source != "photodiode":
+        raise ValueError(source)
+    t = np.where(np.isfinite(tr.t_on_diode), tr.t_on_diode, tr.t_on + DISPLAY_LATENCY_S)
+    w = window_index(np.searchsorted(ft, t), 0, n)
+    d = (f"[p, p+n), p = first 2P frame at/after the photodiode onset ({int(np.isfinite(tr.t_on_diode).sum())}/{len(tr)} trials;"
+         f" others event + {DISPLAY_LATENCY_S} s)")
+    return w, w, d, d
 """)
 
 code(r"""
@@ -389,6 +435,53 @@ w = window_index([t.on_frame], RESPONSE_OFFSET, n0)[0]
 ax.axvspan(ft0[w[0]] - t.t_on, ft0[w[-1]] - t.t_on, color="tab:orange", alpha=0.3, label="response window [on+3, on+3+n)")
 ax.set_xlabel("time from image onset (s)"); ax.legend(fontsize=8, loc="upper right"); ax.set_title("one trial")
 plt.show()
+""")
+
+md(r"""
+### 6.1 Example: switching to photodiode onsets
+
+Any recording with `aux_photodiode` events can be built either way; set `ONSET_SOURCE = "photodiode"` before
+`export_mouse` to export with physical onsets. Below, the first such recording of `SITES`: latency of the screen,
+the two windows on one trial, and the image oracle (leave-one-out repeat reliability over the 100 test images × 10
+repeats) of every neuron under both. The export itself stays on `"event"`.
+""")
+
+code(r"""
+def oracle(resp, image_id):
+    "Leave-one-out oracle per neuron from trial responses (trials x neurons) of repeated images."
+    ids = np.asarray(image_id); u = np.unique(ids); k = min((ids == i).sum() for i in u)
+    R = np.stack([resp[np.where(ids == i)[0][:k]] for i in u]); tot = R.sum(1); out = []
+    for j in range(k):
+        x = R[:, j] - R[:, j].mean(0); y = (tot - R[:, j]) / (k - 1); y = y - y.mean(0)
+        out.append((x * y).sum(0) / np.sqrt((x * x).sum(0) * (y * y).sum(0)))
+    return np.nanmean(out, 0)
+
+rec_d = next((r for m in SITES for r in recordings_of(m)
+              if len(event.Event & {"session_id": r["session_id"], "scan_id": r["scan_id"]} & {"event_type": "aux_photodiode"})), None)
+if rec_d is None:
+    print("no recording of SITES has photodiode events")
+else:
+    ft_d = frame_times_2p(rec_d); tr_d = image_trials(rec_d, ft_d); n_d = int(tr_d.off_frame[0] - tr_d.on_frame[0] + 2)
+    act_d = activity(curation_of(rec_d)); test = (tr_d.tier == "test").to_numpy()
+    lat = 1000 * (tr_d.t_on_diode - tr_d.t_on)
+    print(f"{rec_d['scan_id']}: photodiode onset for {np.isfinite(lat).mean():.1%} of {len(tr_d)} images | "
+          f"latency median {np.nanmedian(lat):.0f} ms, IQR {np.subtract(*np.nanpercentile(lat, [75, 25])):.0f} ms")
+    o = {}
+    for src in ("event", "photodiode"):
+        rw, _, desc, _ = windows(tr_d, ft_d, n_d, src)
+        o[src] = oracle(act_d[:, rw[test]].mean(-1).T, tr_d.image_id[test]); print(f"  {src:10s} {desc}: median oracle {np.nanmedian(o[src]):.3f}")
+    fig, ax = plt.subplots(1, 3, figsize=(13, 3))
+    ax[0].hist(lat.dropna(), bins=40, color="0.4"); ax[0].set_xlabel("photodiode onset − event (ms)"); ax[0].set_title("screen latency")
+    t = tr_d.iloc[50]; f = np.arange(t.on_frame - 15, t.on_frame + 40)
+    ax[1].plot(ft_d[f] - t.t_on, act_d[:, f].mean(0), color="k")
+    for src, col in (("event", "tab:orange"), ("photodiode", "tab:blue")):
+        w = windows(tr_d.iloc[[50]].reset_index(drop=True), ft_d, n_d, src)[0][0]
+        ax[1].axvspan(ft_d[w[0]] - t.t_on, ft_d[w[-1]] - t.t_on, color=col, alpha=0.25, label=f"{src} response window")
+    ax[1].axvline(t.t_on_diode - t.t_on, color="tab:blue", lw=1); ax[1].set_xlabel("time from image event (s)"); ax[1].legend(fontsize=7)
+    ax[2].scatter(o["event"], o["photodiode"], s=3, color="0.3"); lim = [np.nanmin([o["event"], o["photodiode"]]), np.nanmax([o["event"], o["photodiode"]])]
+    ax[2].plot(lim, lim, color="tab:red", lw=0.8); ax[2].set_xlabel("oracle, event window"); ax[2].set_ylabel("oracle, photodiode window")
+    plt.tight_layout(); plt.show()
+    del act_d
 """)
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -867,7 +960,7 @@ def build_recording(mouse, rec, run_id, roi_group_ok=None, verbose=True):
     n = int(tr.off_frame[0] - tr.on_frame[0] + 2)
     act = activity(cur)
     assert act.shape == (len(cells), len(ft)), (act.shape, len(cells), len(ft))
-    rwin, bwin = window_index(tr.on_frame, RESPONSE_OFFSET, n), window_index(tr.on_frame, BEHAVIOR_OFFSET, n)
+    rwin, bwin, rdesc, bdesc = windows(tr, ft, n)
     assert rwin.max() < len(ft) and bwin.max() < len(ft)
     responses = act[:, rwin].mean(-1).T
     stim_frames = np.unique(bwin)                      # behaviour and pupil statistics: frames of the behaviour windows
@@ -904,8 +997,8 @@ def build_recording(mouse, rec, run_id, roi_group_ok=None, verbose=True):
                             "stimulus_frame": {k: f(series[stim_frames], axis=0).astype(np.float32) for k, f in STATS.items()}},
                "pupil_center": {"all": {k: f(gaze, axis=0) for k, f in STATS.items()},
                                 "stimulus_frame": {k: f(gaze[stim_frames], axis=0) for k, f in STATS.items()}}},
-        provenance=dict(camera=cam, pupil=pinfo, curation=cur, trace=TRACE, response_window=f"[on+{RESPONSE_OFFSET}, on+{RESPONSE_OFFSET}+n)",
-                        behavior_window=f"[on+{BEHAVIOR_OFFSET}, on+{BEHAVIOR_OFFSET}+n)", n_frames_window=n,
+        provenance=dict(camera=cam, pupil=pinfo, curation=cur, trace=TRACE, response_window=rdesc,
+                        behavior_window=bdesc, n_frames_window=n, onset_source=ONSET_SOURCE,
                         running=f"wheel_pos angle, gradient x 59.84/360 cm/s, centred {RUNNING_BOX_S}-s box",
                         facemap=dict(paramset=FACEMAP_PARAMSET, task_label=FACEMAP_LABEL, roi_no=0, n_components=N_SVD),
                         cellreg=dict(cellreg_run_id=run_id, global_id_source=gsrc)))
