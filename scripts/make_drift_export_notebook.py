@@ -698,8 +698,9 @@ to give each video frame a DAQ time, one row per method and FaceMap segment:
 
 **The rule:** `camera_frames` if its `count_status` is `exact`; else `start_anchored` if the number of unsaved in-gate
 triggers (`n_unsaved` of the `gate_rule` row) is outside 121 ± 5; else `gate_rule`. Where the count is off, the
-video does not end at the gate end and the gate rule is off by up to 0.73 s; this affects three recordings of the
-export (scan9FPZHKKB, scan9FQ1UYJD, scan9FQACAG8).
+video does not end at the gate end and the gate rule is off by up to 0.72 s; this affects four recordings of the
+export, all without stored frame events (scan9FPZHKKB 0.72 s, scan9FQ1UYJD 0.57 s, scan9FQACAG8 0.32 s,
+scan9G2HLHF1 0.13 s). In the other 113 recordings the frame times equal Leon's (checked 2026-12-02).
 
 `frame_times` are per FaceMap row. In 15 segments (ROS-1912, ROS-2356) Leon's FaceMap rows are shifted by 4 video
 frames (`FacemapProcessing.Segment.video_frame_offset`, measured against DLC face markers); the FrameSync times
@@ -1350,7 +1351,7 @@ The behaviour differs on purpose:
 
 Pupil and face motion come from the same eye/face movie, so they always share one set of camera frame times. Where
 these frame times differ from Leon's (start-anchored, section 8.2: ROS-1881 scan9FPZHKKB and scan9FQ1UYJD, ROS-1912
-scan9FQACAG8, ROS-2356 scan9G2HLHF1), FaceMap and pupil both correlate lower. Leon's values there were 0.3–0.7 s
+scan9FQACAG8, ROS-2356 scan9G2HLHF1), FaceMap and pupil both correlate lower. Leon's values there were 0.13–0.72 s
 displaced; the new ones are on time.
 """)
 
@@ -1819,7 +1820,7 @@ md(r"""
 | neurons, responses, trials, tiers | DataJoint | the same queries | identical |
 | `global_unit_ids` | `roi_group` at export time | CellReg run membership; `roi_group` only for unresolved columns | identical ids; ROS-2356/2359 would differ with today's `roi_group` |
 | `cell_motor_coordinates` | CellReg registered centroid | own ROI centre; registered centroid in `…_aligned` | as the drift-model requirements ask |
-| camera clock | gate rule (>150 unsaved → 121) | `FrameSync` rule (stored events → start anchor → gate rule) | 3 recordings shift by 0.3–0.7 s |
+| camera clock | gate rule (>150 unsaved → 121) | `FrameSync` rule (stored events → start anchor → gate rule) | 4 recordings shift by 0.13–0.72 s; the other 113 are identical |
 | FaceMap rows | his files | `FacialSignal`, 4-frame shift corrected in 15 segments | ROS-1912, ROS-2356 |
 | pupil size, centre | cv2 ellipse on DLC markers, set-10 rejection | rim fit set 12 (v4.1) | r ≈ 0.98 (size) |
 | glint | DLC `IR`, likelihood ≥ 0.9 | `CorrectedGlint` set 3, sources 1–2 | r ≈ 0.9–0.99 (gaze) |
