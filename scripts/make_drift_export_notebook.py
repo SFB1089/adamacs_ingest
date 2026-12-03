@@ -698,8 +698,9 @@ to give each video frame a DAQ time, one row per method and FaceMap segment:
 
 **The rule:** `camera_frames` if its `count_status` is `exact`; else `start_anchored` if the number of unsaved in-gate
 triggers (`n_unsaved` of the `gate_rule` row) is outside 121 ± 5; else `gate_rule`. Where the count is off, the
-video does not end at the gate end and the gate rule is off by up to 0.73 s; this affects three recordings of the
-export (scan9FPZHKKB, scan9FQ1UYJD, scan9FQACAG8).
+video does not end at the gate end and the gate rule is off by up to 0.72 s; this affects four recordings of the
+export, all without stored frame events (scan9FPZHKKB 0.72 s, scan9FQ1UYJD 0.57 s, scan9FQACAG8 0.32 s,
+scan9G2HLHF1 0.13 s). In the other 113 recordings the frame times equal Leon's (checked 2026-12-02).
 
 `frame_times` are per FaceMap row. In 15 segments (ROS-1912, ROS-2356) Leon's FaceMap rows are shifted by 4 video
 frames (`FacemapProcessing.Segment.video_frame_offset`, measured against DLC face markers); the FrameSync times
@@ -1277,8 +1278,8 @@ one folder per recording). For every ROS-1841 recording we compare each array:
 * identical by construction: unit ids, global ids, image ids, tiers, trial times, responses;
 * close: the aligned coordinates (the same CellReg centroids, stored rounded in the database);
 * different on purpose: running (unfiltered, cm/s), pupil and gaze (rim fit set 12 and glint
-  set 3 instead of the DLC-marker fit and the DLC glint). FaceMap is identical where the camera clock and window are
-  the same; the correlation shows how much the window shift changes it.
+  set 3 instead of the DLC-marker fit and the DLC glint). FaceMap is identical where the camera frame times and window
+  equal Leon's; the correlation shows how much the window shift changes it.
 """)
 
 code(r"""
@@ -1339,8 +1340,8 @@ float precision: the neural side of the export is Leon's.
 The behaviour differs on purpose:
 * **Running** correlates less than the other columns: here it is the unfiltered wheel speed, Leon's is a 2.5-s box ahead
   of each sample (one trial late, section 8.1), and the unit is cm/s instead of deg/s.
-* **FaceMap** columns are identical (r = 1.000) except in recordings whose camera clock changed and in the 15 segments
-  whose 4-frame row shift is corrected.
+* **FaceMap** columns are identical (r = 1.000) except in recordings whose camera frame times differ from Leon's and in
+  the 15 segments whose 4-frame row shift is corrected.
 * **Pupil size** agrees at r ≈ 0.97–0.99. Here the rim fit and its outlier rejection replace his ellipse on the DLC
   markers.
 * **The pupil–glint vector** changes most: the corrected glint (set 3, image detection) replaces the DLC `IR`
@@ -1348,8 +1349,9 @@ The behaviour differs on purpose:
   (ROS-2210, ROS-2356, ROS-2359): there the DLC glint is noisy or jumps, which the image glint corrects (lab QC of
   2026-11-25: glint jumps > 40 px went from 18,338 frames to 36).
 
-Where the camera clock changed (start-anchored, section 8.2: ROS-1881 scan9FPZHKKB and scan9FQ1UYJD, ROS-1912
-scan9FQACAG8, ROS-2356 scan9G2HLHF1), FaceMap and pupil correlate lower. Leon's values there were 0.3–0.7 s
+Pupil and face motion come from the same eye/face movie, so they always share one set of camera frame times. Where
+these frame times differ from Leon's (start-anchored, section 8.2: ROS-1881 scan9FPZHKKB and scan9FQ1UYJD, ROS-1912
+scan9FQACAG8, ROS-2356 scan9G2HLHF1), FaceMap and pupil both correlate lower. Leon's values there were 0.13–0.72 s
 displaced; the new ones are on time.
 """)
 
@@ -1389,7 +1391,8 @@ times all equal Leon's. "tracked in all" equals Leon's count of global neurons f
 trials (4,900 per recording), this export vs his. **Running** compares our unfiltered speed on `[on+3, on+3+n)` with his
 2.5-s box ahead of each sample on `[on, on+n)`, hence the wide range; our running best matches his one trial later in
 117/117 recordings (his 1.25-s lead, section 8.1). **Face motion** is below 1 only through the window (`[on+3]` vs his
-`[on]`) and the recordings with a changed camera clock. Gaze is NaN for ROS-2328 scan9G1OFAV9 (set 3 rejected its glint,
+`[on]`) and the recordings whose camera frame times differ from his (start-anchored; pupil and face motion come from
+one movie and shift together there). Gaze is NaN for ROS-2328 scan9G1OFAV9 (set 3 rejected its glint,
 section 16).
 """)
 
@@ -1581,7 +1584,7 @@ value by value. Expected:
   6 of Leon's rows then fall on different cells.
 
 Leon's later `_imgmatched` files (ROS-1985, ROS-2328) put grating responses on the natural-image neuron ids, through
-a joint image + grating CellReg run. That is a separate product and not reproduced here: gratings keep their own ids.
+a joint image + grating CellReg run: section 15.1.
 """)
 
 code(r"""
@@ -1614,6 +1617,169 @@ display(pd.DataFrame(cov).set_index("mouse"))
 
 # ----------------------------------------------------------------------------------------------------------------
 md(r"""
+### 15.1 Gratings on the natural-image ids (Leon's `_imgmatched`)
+
+The grating export above has its own neuron ids. For comparing a neuron's grating tuning with the drift model, the
+grating responses are needed on the **natural-image global ids** instead: the model's neurons. Leon made this
+for ROS-1985 (2026-08-11) and ROS-2328 (2026-09-01) with `61_Leon_MovingGratings_Export_modelIDs`
+(`bridge_neurons_across_stim_types`). His rule, reproduced here from the database:
+
+1. **Neurons**: the natural-image global neurons of the mouse: cells present and soma in every natural-image
+   recording, numbered by the natural-image CellReg run (section 7); in ascending id, as `tracked_in_all_sessions`.
+2. **Bridge**: a CellReg run that registered the site's image **and** grating recordings together
+   (`<site>_ImagesAndGratings_CR`). Each image neuron's mask in every image recording is looked up in that joint
+   run; the joint cell that most image recordings agree on is the neuron's bridge.
+3. **Grating response**: that joint cell's mask in each grating recording, if it is there and **soma** in that
+   recording. Otherwise the neuron keeps NaN in that grating session: it is not dropped. `bridge_status` gives the
+   reason for every NaN.
+4. **Responses and behaviour**: as in section 15 (read-out 2, window [on, on + n)).
+
+Per mouse it writes `<root>/<mouse>_gratings/<mouse>_MG_results_imgmatched.npy` (grating session, image neuron, 12
+directions, 15 trials, stimulus/control) and `<mouse>_MG_behavior_imgmatched.npz` (`images_global_ids` = the neuron
+axis, `masks`, `bridge_status`, `roi_qc_rejected`, the CellReg run ids, behaviour, provenance).
+
+A joint run exists for three mice: ROS-1985, ROS-2210 and ROS-2328. Leon made files for the first and the last;
+ROS-2210 is exported here from his joint run as well. The other mice have no joint run; it would be a new CellReg
+registration (MATLAB on ibehavegpu1).
+
+**ROS-2328: Leon's file and his image export use different ids.** His `_imgmatched` file (2026-09-01) numbers the
+neurons by the natural-image run of 2026-08-18 (`3fd770e40d08`, 90 global neurons). His natural-image export, and
+the models trained on it, use the run of 2026-08-19 (`d14bb96bc5de`, 107 global neurons); only 18 of the 90 ids occur in both. The export here uses the ids of the natural-image export (`d14bb96bc5de`), so
+grating and image ids name the same cells. The cross-check below rebuilds Leon's file with his run
+(`LEON_IMGMATCHED_IMAGE_RUNS`) to show the rule itself is his.
+""")
+
+code(r"""
+# DEF: gratings on the natural-image ids
+LEON_IMGMATCHED_IMAGE_RUNS = {"ROS-2328": "3fd770e40d08"}   # the image run Leon's _imgmatched file used (cross-check only)
+
+def joint_cellreg_run(mouse):
+    "The newest '<site>_ImagesAndGratings_CR' run of the mouse, or None."
+    q = cellreg.CellRegRun & {"subject": mouse} & f'result_file LIKE "%{SITES[mouse]}_ImagesAndGratings_CR/%"'
+    r = q.fetch("cellreg_run_id", order_by="result_file_mtime DESC", limit=1)
+    return r[0] if len(r) else None
+
+def image_global_neurons(mouse, run_id=None):
+    "(global ids present as soma in every natural-image recording, per recording {id: mask}, curations, run id)."
+    run_id = run_id or cellreg_run(mouse)
+    if len(run_id) < 40:
+        run_id = (cellreg.CellRegRun & f'cellreg_run_id LIKE "{run_id}%"').fetch1("cellreg_run_id")
+    curs = [curation_of(x) for x in recordings_of(mouse)]
+    unresolved = [c for c in curs if run_members(run_id, c)[0] is None]
+    rg_ok = roi_group_carries_run(run_id, curs) if unresolved else None
+    per = []
+    for c in curs:
+        cl = cells_of(c); g, _, _ = global_ids(run_id, c, cl, rg_ok)
+        per.append({k: m for k, m in zip(g, cl["mask"]) if k >= 0})
+    return sorted(set.intersection(*[set(d) for d in per])), per, curs, run_id
+
+def bridge_to_gratings(ids, img_per, img_curs, gr_curs, joint_run):
+    '''Leon's bridge_neurons_across_stim_types on CellReg membership: (n_gratings, n_ids) grating mask (-1 = none)
+    and the reason for every missing one.'''
+    from collections import Counter
+    img_members = [run_members(joint_run, c)[0] or {} for c in img_curs]
+    joint_cell = {}
+    for g in ids:
+        votes = Counter(img_members[i][img_per[i][g]] for i in range(len(img_curs)) if img_per[i][g] in img_members[i])
+        if votes:
+            joint_cell[g] = votes.most_common(1)[0][0]
+    masks = np.full((len(gr_curs), len(ids)), -1); status = np.full(masks.shape, "", dtype="U40")
+    for j, c in enumerate(gr_curs):
+        members = run_members(joint_run, c)[0]
+        if members is None:
+            status[j] = "joint CellReg column unresolved"; continue
+        mask_of = {ci: m for m, ci in members.items()}
+        soma = set(soma_query(c).fetch("mask"))
+        for y, g in enumerate(ids):
+            m = mask_of.get(joint_cell.get(g, -1))
+            if g not in joint_cell: status[j, y] = "not in the joint run"
+            elif m is None: status[j, y] = "not found in this session"
+            elif m not in soma: status[j, y] = "not soma in this session"
+            else: masks[j, y] = m
+    return masks, status
+
+def export_gratings_imgmatched(mouse, root=None, write=True, behaviour=True, image_run=None, verbose=True):
+    "Grating responses on the natural-image global ids (Leon's _imgmatched layout), see the text above."
+    joint = joint_cellreg_run(mouse)
+    if joint is None:
+        if verbose: print(f"{mouse}: no ImagesAndGratings CellReg run")
+        return None, dict(mouse=mouse, joint_run=None)
+    ids, img_per, img_curs, image_run = image_global_neurons(mouse, image_run)
+    gr = grating_recordings(mouse); gr_curs = [curation_of(x) for x in gr]
+    masks, status = bridge_to_gratings(ids, img_per, img_curs, gr_curs, joint)
+    S, N = masks.shape
+    R = np.full((S, N, len(DIRECTIONS), N_REPEATS, 2), np.nan); rejected = np.zeros((S, N), bool)
+    BEH = {k: np.full((S, len(DIRECTIONS), N_REPEATS), np.nan) for k in BEH_KEYS}; sync = []
+    for j, (rec, cur) in enumerate(zip(gr, gr_curs)):
+        rows = {r["mask"]: r for r in (resp.Readout.Cell & cur & GRATING_KEY).fetch("mask", "trial_resp", "trial_base", as_dict=True)}
+        rej = set((dj.U("mask") & (imaging.RoiQC.Rejected & cur)).fetch("mask"))
+        labels = grating_labels(cur)
+        for y in np.nonzero(masks[j] >= 0)[0]:
+            m = masks[j, y]; rejected[j, y] = m in rej
+            R[j, y, :, :, 0] = by_direction(rows[m]["trial_resp"], labels)
+            R[j, y, :, :, 1] = by_direction(rows[m]["trial_base"], labels)
+        if behaviour:
+            ft = frame_times_2p(rec); tr = grating_trials(rec, ft)
+            assert np.array_equal(tr.label.to_numpy(), labels), f"{rec['scan_id']}: trial order differs between event.Event and EventSet"
+            beh, cam, _ = grating_behaviour(rec, tr, ft, int(tr.off_frame[0] - tr.on_frame[0] + 2))
+            for k in BEH_KEYS: BEH[k][j] = by_direction(beh[k], labels)
+            sync.append(cam["sync_method"])
+        else:
+            sync.append("")
+    out = dict(results=R, orientations=np.array(DIRECTIONS), scans=np.array([x["scan_id"] for x in gr]),
+               images_global_ids=np.array(ids), masks=masks, bridge_status=status, roi_qc_rejected=rejected,
+               curation_ids=np.array([c["curation_id"] for c in gr_curs]),
+               image_cellreg_run_id=np.array(image_run), joint_cellreg_run_id=np.array(joint), camera_sync_method=np.array(sync),
+               label_convention=np.array("orientations = stored label L, motion direction clockwise; tuning angle (90 - L) mod 360; bar orientation (90 - L) mod 180"),
+               response_definition=np.array("roselab_responsiveness.Readout.Cell, oasis, gratings, readout_idx 2: stimulus = mean over frames [on, on+n), control = [on-n-1, on-1), n = off-on+2 of the first trial"),
+               neuron_definition=np.array("natural-image global neurons (present and soma in every natural-image recording, image CellReg run); bridged to each grating recording through the joint ImagesAndGratings CellReg run (majority vote over image recordings); NaN where the cell is absent or not soma there"),
+               **(BEH if behaviour else {}))
+    if write:
+        d = os.path.join(root or EXPORT_ROOT, f"{mouse}_gratings"); os.makedirs(d, exist_ok=True)
+        np.save(f"{d}/{mouse}_MG_results_imgmatched.npy", R)
+        np.savez(f"{d}/{mouse}_MG_behavior_imgmatched.npz", **{k: v for k, v in out.items() if k != "results"})
+    summary = dict(mouse=mouse, image_run=image_run[:12], joint_run=joint[:12], grating_sessions=S, image_neurons=N,
+                   bridged_pairs=int((masks >= 0).sum()), pairs=int(masks.size),
+                   **{f"nan: {k}": int((status == k).sum()) for k in np.unique(status) if k})
+    if verbose: print(summary)
+    return out, summary
+""")
+
+md(r"""
+**Cross-check against Leon's `_imgmatched` files.** Expected: the same scans and ids, the same NaN pattern, and every
+value equal to float32 rounding, with his image run for ROS-2328.
+""")
+
+code(r"""
+if os.access(LEON_MG, os.R_OK):
+    rows = []
+    for mouse in SITES:
+        f = f"{LEON_MG}/{mouse}_MG_results_imgmatched.npy"
+        if not os.path.exists(f):
+            continue
+        L = np.load(f); LB = np.load(f"{LEON_MG}/{mouse}_MG_behavior_imgmatched.npz", allow_pickle=True)
+        ours, sm = export_gratings_imgmatched(mouse, write=False, behaviour=False, verbose=False,
+                                              image_run=LEON_IMGMATCHED_IMAGE_RUNS.get(mouse))
+        same = L.shape == ours["results"].shape and np.array_equal(LB["images_global_ids"], ours["images_global_ids"])
+        fl, fo = (np.isfinite(L), np.isfinite(ours["results"])) if same else (None, None)
+        rows.append(dict(mouse=mouse, image_run=sm["image_run"], joint_run=sm["joint_run"],
+                         leon_neurons=L.shape[1], our_neurons=sm["image_neurons"], same_scans=list(LB["scans"]) == list(ours["scans"]),
+                         same_ids=same, same_nan_pattern=bool((fl == fo).all()) if same else None,
+                         max_abs_diff=float(np.nanmax(np.abs(L - ours["results"]))) if same else None))
+    display(pd.DataFrame(rows).set_index("mouse"))
+""")
+
+md(r"""
+**The three mice with a joint run**, on the ids of the natural-image export (responses only, nothing written):
+""")
+
+code(r"""
+display(pd.DataFrame([export_gratings_imgmatched(m, write=False, behaviour=False, verbose=False)[1]
+                      for m in SITES if joint_cellreg_run(m)]).set_index("mouse").fillna(0))
+""")
+
+# ----------------------------------------------------------------------------------------------------------------
+md(r"""
 ## 16. What is not in the database
 
 Everything the export reads comes from the database, except these:
@@ -1630,7 +1796,8 @@ Everything the export reads comes from the database, except these:
      equal the paramset-10 curation exported here.
 
    For these the export uses `roi_group`, checked against the run on the mouse's other recordings. The other columns
-   of these runs that were unresolved before (ROS-1985 ×6, ROS-2357 ×11) were resolved on 2026-12-01.
+   of these runs that were unresolved before (ROS-1985 ×6, ROS-2357 ×11) were resolved on 2026-12-01, and the six
+   of ROS-1985's joint image + grating run (section 15.1) on 2026-12-02.
 4. **Which CellReg run is the analysis run.** Nothing in the database marks it. The export picks the newest
    `<site>_Natural Images_CR` run by its result-file name; `StableCell` / `RoiGroupProjection` exist but are not
    used for these sites.
@@ -1653,7 +1820,7 @@ md(r"""
 | neurons, responses, trials, tiers | DataJoint | the same queries | identical |
 | `global_unit_ids` | `roi_group` at export time | CellReg run membership; `roi_group` only for unresolved columns | identical ids; ROS-2356/2359 would differ with today's `roi_group` |
 | `cell_motor_coordinates` | CellReg registered centroid | own ROI centre; registered centroid in `…_aligned` | as the drift-model requirements ask |
-| camera clock | gate rule (>150 unsaved → 121) | `FrameSync` rule (stored events → start anchor → gate rule) | 3 recordings shift by 0.3–0.7 s |
+| camera clock | gate rule (>150 unsaved → 121) | `FrameSync` rule (stored events → start anchor → gate rule) | 4 recordings shift by 0.13–0.72 s; the other 113 are identical |
 | FaceMap rows | his files | `FacialSignal`, 4-frame shift corrected in 15 segments | ROS-1912, ROS-2356 |
 | pupil size, centre | cv2 ellipse on DLC markers, set-10 rejection | rim fit set 12 (v4.1) | r ≈ 0.98 (size) |
 | glint | DLC `IR`, likelihood ≥ 0.9 | `CorrectedGlint` set 3, sources 1–2 | r ≈ 0.9–0.99 (gaze) |
