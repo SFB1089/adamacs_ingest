@@ -27,9 +27,15 @@ def code(s):
 md(r"""
 # One day of a drift mouse, in figures
 
-Annotated example figures for **ROS-2328, 2026-07-28** (day 1 of 11): a natural-image recording and a grating
-recording of the same imaging site, linked cell by cell by CellReg. Every value comes from the database. Every
-measure is named as it appears in its table, and its definition is in the caption.
+This notebook draws annotated example figures for one day of one mouse from the drift export (notebook 23). It shows
+what the exported data look like and how each measure is defined.
+
+- **Day:** ROS-2328, 2026-07-28 (day 1 of 11).
+- **Recordings:** one natural-image recording and one grating recording of the same imaging site.
+- **Cell matching:** CellReg links the two recordings cell by cell. CellReg is software that matches the same neuron
+  across recordings by its position and shape.
+- **Source:** every value comes from the database. Each measure carries the name it has in its table; its definition
+  is in the figure caption.
 
 | figure | shows | tables |
 |---|---|---|
@@ -41,9 +47,14 @@ measure is named as it appears in its table, and its definition is in the captio
 | 6 | quality measures of every cell, with the thresholds | `responsiveness.ScanQuality`, `Quality`, `TraceQuality`, `CellRule`, `imaging.RoiQC` |
 | 7 | responses, running and pupil | the export of notebook 23 |
 
-**Example cells** are chosen by quality, not by eye: present in both recordings (CellReg run `ImagesAndGratings`),
-not rejected by ROI QC, significantly tuned to gratings with a good fit, reliable to gratings and to natural images.
-The style follows Nature's figure guide: 7-pt sans-serif text, 0.5-pt axes, panel letters a, b, c, widths of 89 mm
+**Example cells** are chosen by quality, not by eye. Each one:
+- is present in both recordings (CellReg run `ImagesAndGratings`);
+- is not rejected by ROI QC (the quality control that flags unusable ROIs; an ROI, region of interest, is the set of
+  pixels assigned to one cell);
+- is significantly tuned to gratings, with a good fit;
+- responds reliably to gratings and to natural images.
+
+**Style:** Nature's figure guide: 7-pt sans-serif text, 0.5-pt axes, panel letters a, b, c, widths of 89 mm
 (one column) or 183 mm (two columns).
 """)
 
@@ -95,20 +106,34 @@ def save(fig, name):
 md(r"""
 ## The day and the example cells
 
-Two recordings of ROS-2328's site on 2026-07-28: natural images (`scan9G1EWD9V`) and drifting gratings
-(`scan9G1EUK4K`). The CellReg run `…_ImagesAndGratings_CR` registered both, so a `cell_index` names the same neuron
-in both. For each neuron the cell below collects, from `roselab_responsiveness`:
+This section loads the two recordings, collects each neuron's measures, and picks three example cells by fixed rules.
+
+- **Recordings:** two recordings of ROS-2328's site on 2026-07-28: natural images (`scan9G1EWD9V`) and drifting
+  gratings (`scan9G1EUK4K`).
+- **Matching:** the CellReg run `…_ImagesAndGratings_CR` registered both, so a `cell_index` names the same neuron in
+  both.
+
+For each neuron the code cell below collects, from `roselab_responsiveness`:
 
 * gratings, read-out 16, CASCADE: `resp_p` (t-test response vs baseline), `oracle_r` (reliability across repeats),
   and from `DirectionTuning` (`tuning_idx` 1): `hotelling_p`, `gosi`, `gdsi`, `fit_r2_cv`, `fit_chi2_p`, `fit_at_bound`;
 * natural images, read-out 11, CASCADE: `zeta_p` (ZETA test), `oracle_r`, `fev`;
 * `snr_s2p` of the dF/F0 and CASCADE traces (`TraceQuality`).
 
-Quality bar (the lab's rules): `hotelling_p` < 0.05, `fit_r2_cv` > 0.5, `fit_chi2_p` > 0.05, `resp_p` < 0.05, grating
-`oracle_r` ≥ 0.18, `zeta_p` < 0.001, image `oracle_r` ≥ 0.08, no ROI-QC rejection, fit not at a parameter bound,
-and dF/F0 `snr_s2p` in the top quarter of the recording, so that every trace shown is clean.
-From the cells that pass, three examples: the most **orientation**-selective (high `gosi`, low `gdsi`), the most
-**direction**-selective (highest `gdsi`), and the most reliable natural-image responder.
+A read-out is the rule that turns a trace into one response per trial (figure 3). CASCADE is a spike rate inferred
+from the calcium trace (figure 2).
+
+**Quality bar** (the lab's rules). A cell passes if all of these hold:
+- `hotelling_p` < 0.05, `fit_r2_cv` > 0.5, `fit_chi2_p` > 0.05, fit not at a parameter bound;
+- `resp_p` < 0.05 and grating `oracle_r` ≥ 0.18;
+- `zeta_p` < 0.001 and image `oracle_r` ≥ 0.08;
+- no ROI-QC rejection;
+- dF/F0 `snr_s2p` in the top quarter of the recording, so that every trace shown is clean.
+
+**Three examples** from the cells that pass:
+- the most **orientation**-selective (high `gosi`, low `gdsi`);
+- the most **direction**-selective (highest `gdsi`);
+- the most reliable natural-image responder.
 """)
 
 code(r"""
@@ -173,16 +198,25 @@ print("camera clock:", cam_n["sync_method"], "| pupil:", pinfo_n["pupil_code_ver
 md(r"""
 ## Figure 1 · The recording
 
-**a**, Mean two-photon image of the site (`MotionCorrection.Summary.average_image`); the three example neurons
-outlined in their colours (ROI pixels, `Segmentation.Mask`). **b**, One face-camera frame (60 Hz) around the eye with
-the set-12 pupil fit: the ellipse fitted to the pupil rim in the image (blue) and its centre (`X0+ir`, `Y0+ir`), and the
-corneal reflection of the IR light (glint, set 3, yellow). The pupil − glint vector (arrow) is the gaze signal exported
-as `pupil_center`. **c**, A frame rejected by set 12's outlier rejection (`accepted` = False; here the rim was found
-on too few rays, typically a blink or eyelid): its fit is drawn dashed, and the frame is never used. **d**, FaceMap
-(`FacialSignal`): the mean face frame and the spatial masks of the first three motion-SVD components (red / blue =
-opposite signs); their time courses are behaviour columns 13–15. **e**, Pupil diameter (`diameter` = ellipse long
-axis, px) in the minute with the most rejected frames: set-12 values of accepted frames (black), rejected frames
-(ticks), and the exported trace, in which rejected frames are interpolated (pink).
+This figure shows the raw material of the day: the imaging field, the eye camera with its pupil and glint fits, and
+the face-motion signal.
+
+- **a**, Mean two-photon image of the site (`MotionCorrection.Summary.average_image`). The three example neurons are
+  outlined in their colours (ROI pixels, `Segmentation.Mask`).
+- **b**, One face-camera frame (60 Hz) around the eye, with the set-12 pupil fit. Set 12 is the rim fit: an ellipse
+  fitted to the pupil rim found in the image.
+  - Blue: the ellipse and its centre (`X0+ir`, `Y0+ir`).
+  - Yellow: the glint, the corneal reflection of the IR light (set 3).
+  - Arrow: the pupil − glint vector. This is the gaze signal, exported as `pupil_center`.
+- **c**, A frame rejected by set 12's outlier rejection (`accepted` = False). Here the rim was found on too few rays,
+  typically a blink or eyelid. Its fit is drawn dashed. Rejected frames are never used.
+- **d**, FaceMap (`FacialSignal`), software that turns face video into motion signals. Shown: the mean face frame and
+  the spatial masks of the first three motion-SVD components (the main patterns of face motion; red / blue =
+  opposite signs). Their time courses are behaviour columns 13–15.
+- **e**, Pupil diameter (`diameter` = ellipse long axis, px) in the minute with the most rejected frames.
+  - Black: set-12 values of accepted frames.
+  - Ticks: rejected frames.
+  - Pink: the exported trace, in which rejected frames are interpolated.
 """)
 
 code(r"""
@@ -274,20 +308,31 @@ save(fig, "fig1_recording"); plt.show()
 md(r"""
 ## Figure 2 · Ninety seconds of everything
 
-All signals on the recording's DAQ clock. **Stimuli**: grey bars = images on screen (`event.Event` `Natural Image…`);
-yellow = test images (id ≤ 100, repeated 10× per session). **Running** (cm/s, unfiltered wheel speed). **Pupil** diameter
-(px, set 12) and **gaze** (pupil − glint, px; x and y). **Face motion energy** and motion-SVD component 0 (FaceMap).
-**Cells**: the three examples, each with three traces of the same ROI:
+This figure stacks every signal over 90 s, so stimuli, behaviour and neural activity can be compared directly. All
+signals are on the recording's DAQ clock (the data-acquisition system's time base).
 
-* **dF/F0** (`imaging.Dff0`, recipe 2: F − 0.7 · neuropil, minus the dark signal, divided by a running baseline F0)
-  in black, with its scale bar;
-* **CASCADE** (`imaging.Activity`, `cascade_inference_25ms_filter`: spike rate inferred by a network trained on
-  ground truth, GCaMP8s model) in vermillion;
-* **OASIS** (`suite2p_deconvolution`: suite2p's non-negative deconvolution) in blue.
+| row | signal |
+|---|---|
+| **Stimuli** | grey bars = images on screen (`event.Event` `Natural Image…`); yellow = test images (id ≤ 100, repeated 10× per session) |
+| **Running** | cm/s, unfiltered wheel speed |
+| **Pupil** | diameter (px, set 12) |
+| **Gaze** | pupil − glint (px; x and y) |
+| **Face motion energy** | and motion-SVD component 0 (FaceMap) |
+| **Cells** | the three examples, each with three traces of the same ROI (below) |
 
-CASCADE and OASIS are scaled to the dF/F0 peak in this window; they share time, not units. The window is the 90 s
-of the recording with the most running. **b**, Twelve seconds of the image-reliable cell, enlarged: each image (bar)
-is followed by a calcium transient (dF/F0), a CASCADE rate burst that starts at the transient's rise, and OASIS events.
+The three traces per cell:
+
+* **dF/F0** (`imaging.Dff0`, recipe 2), black, with its scale bar: the relative change in fluorescence. Recipe 2 is
+  F − 0.7 · neuropil (the signal of the surrounding tissue), minus the dark signal, divided by a running baseline F0.
+* **CASCADE** (`imaging.Activity`, `cascade_inference_25ms_filter`), vermillion: spike rate inferred by a network
+  trained on ground truth, GCaMP8s model.
+* **OASIS** (`suite2p_deconvolution`), blue: suite2p's non-negative deconvolution.
+
+How to read it:
+- CASCADE and OASIS are scaled to the dF/F0 peak in this window. They share time, not units.
+- The window is the 90 s of the recording in which running speed varies most (largest standard deviation).
+- **b**, Twelve seconds of the image-reliable cell, enlarged. Each image (bar) is followed by a calcium transient
+  (dF/F0), a CASCADE rate burst that starts at the transient's rise, and OASIS events.
 """)
 
 code(r"""
@@ -358,9 +403,15 @@ save(fig, "fig2_timeline"); plt.show()
 md(r"""
 ## Figure 3 · How a response is measured: the read-out windows
 
-A response is the mean of a trace over a **response window** set by the stimulus; some read-outs also compare it with
-a **baseline window** before the stimulus. Each read-out is one row of `responsiveness.ReadoutParamSet`, never
-changed (a new window is a new `readout_idx`). The standard ones:
+This figure shows which frames are averaged to turn a trace into one response value per trial. That rule is called a
+read-out.
+
+- A response is the mean of a trace over a **response window** set by the stimulus.
+- Some read-outs also compare it with a **baseline window** before the stimulus.
+- Each read-out is one row of `responsiveness.ReadoutParamSet`. A row is never changed: a new window is a new
+  `readout_idx`.
+
+The standard read-outs (*on* and *off* = 2P frames of stimulus onset and offset):
 
 | `readout_idx` | used for | response window | baseline | why |
 |---|---|---|---|---|
@@ -368,10 +419,11 @@ changed (a new window is a new `readout_idx`). The standard ones:
 | 11 | images, CASCADE | frames [on − 1, on + 15) | — | CASCADE's kernel is non-causal: its rate rises 1 frame early |
 | 16 | gratings, all traces | frames [on, off): the stimulus on screen (photodiode time) | frames [on − 60, on − 10) = −2.0 to −0.33 s (test only) | after the previous stimulus' OFF response, before CASCADE's early rise |
 
-**a**, One natural-image presentation of the image-reliable example cell: the image on screen (grey), the read-out-3
-window on OASIS (blue band), the read-out-11 window on CASCADE (vermillion band). **b**, One grating presentation of
-the direction-selective cell: the read-out-16 response window (grey) and baseline window (hatched). The value stored
-per trial is `Readout.Cell.trial_resp` (and `trial_base`); the dots mark it.
+- **a**, One natural-image presentation of the image-reliable example cell: the image on screen (grey), the
+  read-out-3 window on OASIS (blue band), the read-out-11 window on CASCADE (vermillion band).
+- **b**, One grating presentation of the direction-selective cell: the read-out-16 response window (grey) and
+  baseline window (hatched).
+- The value stored per trial is `Readout.Cell.trial_resp` (and `trial_base`); the dots mark it.
 """)
 
 code(r"""
@@ -423,18 +475,21 @@ for k in (3, 11, 16): print(k, ro[k]["readout_desc"])
 md(r"""
 ## Figure 4 · Natural-image responses
 
-The 100 **test images** are shown 10 times in every session (event selector `nat_images_repeated`); repeats measure
-reliability. Read-out 11 (CASCADE). **a**, Responses of the image-reliable cell to every test image (columns, sorted by
-the mean) and repeat (rows): `Readout.Cell.trial_resp`. **b**, Mean CASCADE rate around the onset of its three best
-images (± s.e.m. across the 10 repeats), with the images. **c**, Reliability: each repeat against the mean of the
-other nine (leave-one-out), whose correlation is the **oracle** (`oracle_r`). The box lists the cell's other measures:
+This figure shows how reliably a cell responds to repeated images, and where it sits in the population. Reliability
+uses the 100 **test images**, shown 10 times in every session (event selector `nat_images_repeated`). All panels use
+read-out 11 (CASCADE).
 
-* `zeta_p`: ZETA test (Montijn et al. 2021), any response shape, from the time-locked spike rate; `zeta_idx` 1;
-* `fev`: fraction of explainable variance (signal variance / total variance across repeats);
-* `lifetime_sparseness`: how few images drive the cell (0 = all equally, 1 = one image).
-
-**d**, All neurons of the recording: oracle against ZETA; dashed lines = the lab's rule for images
-(`oracle_r` ≥ 0.08, `zeta_p` < 0.001); the examples in colour.
+- **a**, Responses of the image-reliable cell to every test image (columns, sorted by the mean) and repeat (rows):
+  `Readout.Cell.trial_resp`.
+- **b**, Mean CASCADE rate around the onset of its three best images (± s.e.m. across the 10 repeats), with the
+  images.
+- **c**, Reliability: each repeat against the mean of the other nine (leave-one-out). Their correlation is the
+  **oracle** (`oracle_r`). The box lists the cell's other measures:
+  * `zeta_p`: ZETA test (Montijn et al. 2021), any response shape, from the time-locked spike rate; `zeta_idx` 1;
+  * `fev`: fraction of explainable variance (signal variance / total variance across repeats);
+  * `lifetime_sparseness`: how few images drive the cell (0 = all equally, 1 = one image).
+- **d**, All neurons of the recording: oracle against ZETA. Dashed lines = the lab's rule for images
+  (`oracle_r` ≥ 0.08, `zeta_p` < 0.001). The examples are in colour.
 """)
 
 code(r"""
@@ -489,26 +544,34 @@ save(fig, "fig4_images"); plt.show()
 md(r"""
 ## Figure 5 · Gratings: responses, tuning and the levels of tuning
 
-Drifting gratings, 12 directions × 15 repeats, read-out 16 (CASCADE; raw mean over the stimulus). Angles follow the
-agreed convention (`tuning_idx` 1): the stored label L is the motion direction, clockwise; the tuning angle is
-θ = (90 − L) mod 360, so `pref_ori` is the **bar orientation** (0° horizontal, 90° vertical) and `pref_dir` is the
-motion direction + 90°.
+This figure shows how the example cells respond to grating direction, how tuning is measured, and how tuned the
+whole population is.
 
-**a**, Mean CASCADE rate of the two tuned example cells for each direction (± s.e.m. over repeats; grey: grating on
-screen). **b**, Tuning curves: condition means (`Readout.Condition.resp` ± `resp_sem`) and the fitted double Gaussian
-R(θ) = C + Rp·exp(−Δ(θ − θp)² / 2σ²) + Rn·exp(−Δ(θ − θp + 180)² / 2σ²) (`fit_*`), with its goodness of fit:
-`fit_r2_cv` (cross-validated r²) and `fit_chi2_p` (χ² test of the residuals; fits are reported only where
-`hotelling_p` < 0.05, `fit_r2_cv` > 0.5 and `fit_chi2_p` > 0.05). **c**, The same as polar plots, with the vector
-sums whose lengths are the global indices:
+- **Stimulus:** drifting gratings, 12 directions × 15 repeats.
+- **Read-out:** 16 (CASCADE; raw mean over the stimulus).
+- **Angles** follow the agreed convention (`tuning_idx` 1). The stored label L is the motion direction, clockwise.
+  The tuning angle is θ = (90 − L) mod 360. So `pref_ori` is the **bar orientation** (0° horizontal, 90° vertical)
+  and `pref_dir` is the motion direction + 90°.
 
-* `gosi` = 1 − circular variance = |Σ R_k e^{2iθ_k}| / Σ R_k (orientation), `gdsi` = |Σ R_k e^{iθ_k}| / Σ R_k (direction);
-* classic point indices: `osi` = (Rp − Rorth)/(Rp + Rorth), `dsi` = (Rp − Rnull)/(Rp + Rnull), `oi`, `di`;
-* `hotelling_p`: Hotelling's T² test that the trial vectors in orientation space differ from zero (Mazurek 2014).
+Panels:
 
-**d**, **Levels of tuning** across all soma of the recording: `gosi` against `gdsi`. Grey: not significantly tuned
-(`hotelling_p` ≥ 0.05); black: tuned. Guide lines at 0.2 and 0.4 mark weak, moderate and strong selectivity
-(conventional levels, not a lab rule; the split-half `gosi_cv` ≤ 0 means no reliable tuning at all).
-**e**, Preferred orientations of the tuned cells with a good fit.
+- **a**, Mean CASCADE rate of the two tuned example cells for each direction (± s.e.m. over repeats; grey: grating on
+  screen).
+- **b**, Tuning curves: condition means (`Readout.Condition.resp` ± `resp_sem`) and the fitted double Gaussian
+  R(θ) = C + Rp·exp(−Δ(θ − θp)² / 2σ²) + Rn·exp(−Δ(θ − θp + 180)² / 2σ²) (`fit_*`). Goodness of fit:
+  - `fit_r2_cv`: cross-validated r²;
+  - `fit_chi2_p`: χ² test of the residuals.
+  - Fits are reported only where `hotelling_p` < 0.05, `fit_r2_cv` > 0.5 and `fit_chi2_p` > 0.05.
+- **c**, The same as polar plots, with the vector sums whose lengths are the global indices:
+  * `gosi` = 1 − circular variance = |Σ R_k e^{2iθ_k}| / Σ R_k (orientation), `gdsi` = |Σ R_k e^{iθ_k}| / Σ R_k (direction);
+  * classic point indices: `osi` = (Rp − Rorth)/(Rp + Rorth), `dsi` = (Rp − Rnull)/(Rp + Rnull), `oi`, `di`;
+  * `hotelling_p`: Hotelling's T² test that the trial vectors in orientation space differ from zero (Mazurek 2014).
+- **d**, **Levels of tuning** across all soma (cell-body ROIs) of the recording: `gosi` against `gdsi`.
+  - Grey: not significantly tuned (`hotelling_p` ≥ 0.05). Black: tuned.
+  - Guide lines at 0.2 and 0.4 mark weak, moderate and strong selectivity. These are conventional levels, not a lab
+    rule.
+  - The split-half `gosi_cv` ≤ 0 means no reliable tuning at all.
+- **e**, Preferred orientations of the tuned cells with a good fit.
 """)
 
 code(r"""
@@ -587,8 +650,9 @@ save(fig, "fig5b_tuning_levels"); plt.show()
 md(r"""
 ## Figure 6 · Quality measures
 
-Every measure of `roselab_responsiveness`'s quality tables, for every soma of the natural-image recording, with the
-example cells marked. Dashed lines: thresholds of the lab's cell rules (`CellRule`), where one exists.
+This figure shows every measure of `roselab_responsiveness`'s quality tables, for every soma of the natural-image
+recording. It lets the reader see where the example cells (marked) sit in each distribution. Dashed lines: thresholds
+of the lab's cell rules (`CellRule`), where one exists.
 
 | measure | table | definition |
 |---|---|---|
@@ -600,7 +664,7 @@ example cells marked. Dashed lines: thresholds of the lab's cell rules (`CellRul
 | `oracle_r` | `Readout.Cell` | leave-one-out correlation over repeats (fig. 4c); rule: ≥ 0.08 (images), ≥ 0.18 (gratings) |
 | `zeta_p` | `Zeta.Cell` | ZETA test; rule for images: < 0.001 |
 | `snr_s2p` (dF/F0) | `TraceQuality.Cell` | the same SNR for dF/F0; dashed: the top-quarter bar used for the example cells |
-| `resp_auroc` | `Readout.Cell` | response vs baseline ROC area; stored for read-out 2 (gratings, fig. 5) |
+| `resp_auroc` | `Readout.Cell` | response vs baseline ROC area; stored only for read-out 2 (Leon's grating read-out), not for read-out 16 used in figure 5; printed next to the example cells |
 | ROI QC | `imaging.RoiQC.Rejected` | `empty_f` (no own pixels), `second_channel`; such ROIs are excluded |
 """)
 
@@ -637,12 +701,15 @@ save(fig, "fig6_quality"); plt.show()
 md(r"""
 ## Figure 7 · Responses, running and pupil
 
-What the drift model sees per trial: the response (read-out 3, OASIS, as exported) and the behaviour vector. **a**,
-Running speed and pupil diameter per trial over the recording (mean over the trial window). **b**, The image-reliable
-cell's response to the test images, split by running (> 1 cm/s) and stillness: mean over repeats per image, running
-against still; points above the diagonal = larger responses during running. **c**, The same split for the whole
-population: the ratio of each reliable cell's mean response when running vs still (log2), and the correlation of the
-per-trial response with pupil size within each test image (mean over images).
+This figure shows what the drift model sees per trial: the response (read-out 3, OASIS, as exported) and the
+behaviour vector. It asks whether responses change with running and pupil size.
+
+- **a**, Running speed and pupil diameter per trial over the recording (mean over the trial window).
+- **b**, The image-reliable cell's response to the test images, split by running (> 1 cm/s) and stillness. One point
+  per image: mean over repeats, running against still. Points above the diagonal = larger responses during running.
+- **c**, The same split for the whole population. For each reliable cell:
+  - x: the ratio of its mean response when running vs still (log2);
+  - y: the correlation of the per-trial response with pupil size within each test image (mean over images).
 """)
 
 code(r"""
@@ -682,11 +749,11 @@ print("figures written to", FIGDIR)
 md(r"""
 ## Notes
 
-* All queries are read-only and use virtual modules; the helpers are those of notebook 23 (`# DEF` cells), so the
-  traces, trials and behaviour here are exactly what the export writes.
+* All queries are read-only and use virtual modules. The helpers are those of notebook 23 (its `# DEF` cells, which
+  define its functions), so the traces, trials and behaviour here are exactly what the export writes.
 * The figures are saved as PDF (vector, fonts embedded as TrueType) and PNG (300 dpi) in `DRIFT_FIG_DIR`
   (default `~/drift_example_figures`).
-* Example cells are chosen by the quality bar in the first section; to show other cells, change `EX`.
+* Example cells are chosen by the quality bar in the second section. To show other cells, change `EX`.
 """)
 
 nb = nbf.v4.new_notebook(); nb["cells"] = C

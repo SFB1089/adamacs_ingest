@@ -1,10 +1,10 @@
 """Build notebooks/25_drift_timing_leon_vs_corrected.ipynb: is the timing of every behaviour channel sound?
 
 Leon Kremers' drift export against the corrected export of notebook 23, channel by channel and animal by animal:
-camera clock, face motion, pupil (DLC-marker ellipse, set 4, against the rim fit, set 12), running (box ahead against
-centred). Timing is judged by tests that do not depend on
-either export: face motion against the treadmill (DAQ clock), the pupil light response, and neural population activity
-against running. Read-only; reuses the "# DEF" cells of notebook 23.
+camera clock, face motion, pupil (DLC-marker ellipse, set 4, against the rim fit, set 12), running (Leon's box ahead
+against the export's unfiltered speed). Timing is judged by tests that do not depend on either export: the pupil
+light response, and which clock and filter reproduce Leon's own values. Face motion and population activity against
+the treadmill are reported, but only descriptively (no clock test). Read-only; reuses the "# DEF" cells of notebook 23.
 
     python scripts/make_drift_timing_notebook.py notebooks/25_drift_timing_leon_vs_corrected.ipynb
     jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=36000 \
@@ -30,10 +30,21 @@ def code(s):
 md(r"""
 # Timing of the behaviour channels: Leon's export against the corrected export
 
-**Question.** Is the timing of every behaviour channel in the drift export sound? Leon's export
-(`inception_loops_input`) and the corrected export of notebook 23 differ in how each channel is put on the 2P clock.
-For each of the 11 mice, this notebook shows both versions side by side and measures their timing with tests that do
-not depend on either export.
+**Question.** Is every behaviour channel in the drift export placed at the right time?
+
+Leon's export (`inception_loops_input`) and the corrected export of notebook 23 put each channel on the 2P clock (the
+frame times of the two-photon microscope) in different ways. For each of the 11 mice, this notebook shows both
+versions side by side. It measures their timing with tests that depend on neither export.
+
+**Terms.**
+- **Camera clock**: the time of each camera frame. The camera sends one trigger (`aux_cam`) per frame.
+- **Gate**: the recording gate, the period in which the recording runs.
+- **DLC** (DeepLabCut): a tool that tracks marked points in video.
+- **FaceMap**: software that turns face video into motion signals; one value per FaceMap row.
+- **Set 3 / 4 / 12**: parameter sets of the glint and pupil tables.
+- **Box**: a moving average over 2.5 s.
+- **DAQ**: the data-acquisition system that records the treadmill.
+- In this notebook "ours" and "our clock" label the corrected export.
 
 | channel | Leon's export | corrected export (notebook 23) |
 |---|---|---|
@@ -41,36 +52,46 @@ not depend on either export.
 | face motion (FaceMap) | the same FaceMap rows, on his clock | the same rows, on our clock; 4-frame row shift corrected in 15 segments |
 | pupil size | ellipse through the 8 DLC pupil markers (`PupilEllipseFitting` set **4**) | rim fit (set **12**) with its outlier rejection; rejected frames interpolated |
 | gaze | DLC ellipse centre − DLC `IR` glint | rim-fit centre − `CorrectedGlint` set 3 |
-| running speed | 2.5-s box placed **ahead** of each sample (value at *t* = mean of the next 2.5 s), deg/s | 2.5-s box **centred**, cm/s |
-| trial window of behaviour | `[on, on+n)` | `[on, on+n)`: the same hardware window (stimulus onset and offset events) |
+| running speed | 2.5-s box placed **ahead** of each sample (value at *t* = mean of the next 2.5 s), deg/s | unfiltered wheel speed, cm/s (no box) |
+| trial window of behaviour | `[on, on+n)` | `[on+3, on+3+n)`: the neurons' response window, so behaviour and responses cover the same frames |
 
-**Tests of timing** (each independent of both exports):
+**Tests of timing.** Each test is independent of both exports.
 
-1. **Pupil light response (PLR): camera clock against the stimulus clock.** Over trials, the correlation of the
-   image's mean luminance with the change of pupil size from onset to *τ* s after it. Brighter images constrict the
-   pupil, so the curve has a trough (negative r) a few hundred ms after onset. A trough at or before 0, or none at all,
-   marks a wrong clock. This is the decisive test: it is sharp and has a known physiological latency.
-2. **Population against face motion: camera clock against the 2P clock.** Mean deconvolved activity of all somata
-   against face motion energy, as a function of lag. Both follow the animal's state, so on a sound camera clock the peak
-   sits near 0 (deconvolution adds ~0.1–0.2 s); a clock error *s* moves it by *s*. Informative only where the
-   correlation is real (|r| ≥ 0.05).
-3. **The delivered numbers: trial shift and window content.** Our trial values against Leon's file, shifted by
-   −2 … +2 trials: an index shift (such as the one-trial running shift suspected in Leon's new-cohort trees) shows up
-   as a best match away from 0. And the window content: images come every 0.91 s and the pupil starts to constrict
-   ~0.3 s after an onset, so any trial window holds a little of the trial's **own** light response. `leak_*` is the
-   correlation of the trial's image luminance with its own pupil value: stimulus information inside a behaviour input.
-   It grows if the window is moved later (e.g. to the response window `[on+3, on+3+n)`), which is one reason the
-   behaviour window stays on the hardware stimulus window.
-4. **Reproducing Leon's numbers.** Which clock and which running filter reproduce the values in his files: this
+1. **Pupil light response (PLR): camera clock against the stimulus clock.**
+   - Brighter images constrict the pupil.
+   - Over trials, correlate the image's mean luminance with the change of pupil size from onset to *τ* s after it.
+   - On a sound clock the curve has a trough (negative r) a few hundred ms after onset. A trough at or before 0, or
+     none at all, marks a wrong clock.
+   - This is the decisive test: it is sharp and has a known physiological latency.
+2. **Population against face motion: camera clock against the 2P clock.**
+   - Mean deconvolved activity (estimated spiking) of all somata against face motion energy, as a function of lag.
+   - Both follow the animal's state, so on a sound camera clock the peak sits near 0 (deconvolution adds ~0.1–0.2 s).
+     A clock error *s* moves it by *s*.
+   - Informative only where the correlation is real (|r| ≥ 0.05).
+3. **The delivered numbers: trial shift and window content.**
+   - Trial shift: our trial values against Leon's file, shifted by −2 … +2 trials. An index shift (such as the
+     one-trial running shift suspected in Leon's new-cohort trees) shows up as a best match away from 0.
+   - Window content: images come every 0.91 s, and the pupil starts to constrict ~0.3 s after an onset. So any trial
+     window holds a little of the trial's **own** light response.
+   - `leak_*` is the correlation of the trial's image luminance with its own pupil value: stimulus information inside
+     a behaviour input. It grows if the window is moved later, as the export does (response window `[on+3, on+3+n)`,
+     decided 2026-12-01 so that behaviour and responses cover the same frames). `leak_ours_response_window` measures
+     it for the export's window.
+4. **Reproducing Leon's numbers.** Find which clock and which running filter reproduce the values in his files. This
    identifies what his export did, rather than assuming it. It also checks the stand-in used for his pupil (set 4).
-5. **Running filters and windows** (descriptive). Lag of each smoothed running trace against the raw speed; the
-   population against the treadmill (both on the DAQ, so no clock is tested: it shows the physiology, and in some mice
-   the population is anticorrelated with running); face motion against the treadmill, whose broad, asymmetric peak moves
-   with the smoothing and is therefore no clock test; and the trial-window sweep.
+5. **Running filters and windows** (descriptive):
+   - lag of each smoothed running trace against the raw speed;
+   - the population against the treadmill. Both are on the DAQ, so no clock is tested. It shows the physiology; in
+     some mice the population is anticorrelated with running;
+   - face motion against the treadmill. Its peak is broad and asymmetric and moves with the smoothing, so it is no
+     clock test;
+   - the trial-window sweep.
 
 **Leon's pupil.** His trial values came from an ellipse through the DLC pupil markers; set 4 is that fit in the
-database. Where `leon_pupil_r_set4_leonclock` (set 4 in his window, against his file) is below ~0.95, his file was made
-from a different fit, and the curves labelled "Leon" use set 4 only as a stand-in; test 3 uses his file directly.
+database.
+- `leon_pupil_r_set4_leonclock` is set 4 in his window, against his file.
+- Where it is below ~0.95, his file was made from a different fit. The curves labelled "Leon" then use set 4 only as
+  a stand-in. Test 3 uses his file directly.
 
 **Sign convention.** A positive lag always means "the second signal later".
 """)
@@ -103,13 +124,16 @@ print("mice:", MICE, "| pupil tests on", N_PUPIL_RECS, "recordings per animal")
 md(r"""
 ## 1. The signals and the lag function
 
+This section loads the four signals that the tests compare and defines the lag function.
+
 * **Treadmill**: `wheel_pos` at 2 kHz, read on a 100-Hz copy, differentiated: raw speed in cm/s on the DAQ clock.
-  The two smoothed versions are built from this raw speed with a 2.5-s box, centred (ours) or ahead (Leon's).
+  The export uses this raw speed as it is. For comparison, two smoothed versions are built with a 2.5-s box:
+  centred (the October 2026 release) and ahead (Leon's).
 * **Face motion energy**: `FacialSignal.Trace.motion_energy`, one value per FaceMap row, timed by each `FrameSync`
   method.
 * **Pupil**: per video frame, `long_axis` of set 4 (Leon) and of set 12 (ours, accepted frames only).
-* **Population activity**: the mean over all soma ROIs of `imaging.Activity.Trace` (`suite2p_deconvolution`), on the
-  2P frame clock.
+* **Population activity**: the mean over all soma (cell-body) ROIs of `imaging.Activity.Trace`
+  (`suite2p_deconvolution`), on the 2P frame clock.
 
 `lag_curve` puts both signals on a common 20-Hz grid and returns r(*L*) = corr(a(*t*), b(*t* + *L*)).
 """)
@@ -142,8 +166,10 @@ def wheel(rec):
     t100, a100 = t[::20], angle[::20]
     return t100, np.gradient(a100, t100) * WHEEL_CM_PER_DEG
 
+RUNNING_BOX_S = 2.5     # Leon's box width (notebook 23 no longer smooths running)
+
 def box(t, v, mode, width=RUNNING_BOX_S):
-    "2.5-s box mean: 'centred' (ours), 'ahead' (mean of the next 2.5 s), 'behind' (mean of the past 2.5 s)."
+    "2.5-s box mean: 'centred' (the October release), 'ahead' (mean of the next 2.5 s), 'behind' (mean of the past 2.5 s)."
     k = int(round(width / np.median(np.diff(t)))) | 1; c = np.r_[0.0, np.cumsum(v)]; i = np.arange(len(v)); n = len(v)
     lo, hi = {"centred": (i - k // 2, i + k // 2 + 1), "ahead": (i, i + k), "behind": (i - k + 1, i + 1)}[mode]
     lo, hi = np.clip(lo, 0, n), np.clip(hi, 0, n)
@@ -204,10 +230,12 @@ def peak(lags, r, sign=None):
 md(r"""
 ## 2. Pupil light response and image luminance
 
-The luminance of an image is the mean of its pixels (the shown, warped file); values are cached per image id.
-For a pupil trace *s* on a clock, `plr_curve` returns, for each *τ*, the correlation over trials of luminance with
-*s*(onset + *τ*) − *s*(onset). Brighter → smaller pupil, so the trough (most negative r) gives the latency of the
-constriction.
+This section computes each image's luminance and the pupil light response curve used by test 1.
+
+- The luminance of an image is the mean of its pixels (the shown, warped file). Values are cached per image id.
+- For a pupil trace *s* on a clock, `plr_curve` returns, for each *τ*, the correlation over trials of luminance with
+  *s*(onset + *τ*) − *s*(onset).
+- Brighter → smaller pupil, so the trough (most negative r) gives the latency of the constriction.
 """)
 
 code(r"""
@@ -231,12 +259,13 @@ def plr_curve(t_on, lum, t_video, size, taus=TAUS):
 md(r"""
 ## 3. One recording, every test
 
-`timing_of` runs every test on one recording and keeps the curves for the figures. With `with_pupil=False` it skips
-the per-frame ellipses (the slow part: about 2 minutes per pupil set).
+This section defines `timing_of`, which runs every test on one recording and keeps the curves for the figures.
 
-**Leon's values.** From his files (`inception_loops_input`): per trial, running (col 0), pupil size (col 1), face
-motion energy (col 23) and gaze. They are compared with the values each candidate rule gives in his window `[on, on+n)`:
-the clock that reproduces his face motion, and the running filter that reproduces his running.
+- With `with_pupil=False` it skips the per-frame ellipses (the slow part: about 2 minutes per pupil set).
+
+**Leon's values.** From his files (`inception_loops_input`), per trial: running (col 0), pupil size (col 1), face
+motion energy (col 23) and gaze. They are compared with the values each candidate rule gives in his window
+`[on, on+n)`. This finds the clock that reproduces his face motion, and the running filter that reproduces his running.
 """)
 
 code(r"""
@@ -309,7 +338,7 @@ def timing_of(mouse, rec, with_pupil=False):
             R[f"leon_running_r_{mode}"] = float(np.corrcoef(L["running"], x)[0, 1])
             R[f"leon_running_slope_{mode}"] = float(np.polyfit(x, L["running"], 1)[0])
         # trial shift: our delivered values against Leon's file, shifted by s trials (s > 0: ours later in the index)
-        ours_run = np.interp(ft, tw, box(tw, vw, "centred"))[window_index(on, BEHAVIOR_OFFSET, n)].mean(1)
+        ours_run = np.interp(ft, tw, vw)[window_index(on, BEHAVIOR_OFFSET, n)].mean(1)      # the export: unfiltered
         ours_me = _trial_mean(ck["ours"]["row_t"], me, ft, on, BEHAVIOR_OFFSET, n)
         for lab, x, y in (("running", ours_run, L["running"]), ("energy", ours_me, L["energy"])):
             rs = {s_: trial_shift_r(x, y, s_) for s_ in SHIFTS}
@@ -352,23 +381,27 @@ def timing_of(mouse, rec, with_pupil=False):
 md(r"""
 ## 4. Per animal
 
-For every animal: the timing tests on **all** its natural-image recordings (placement, neural lags, Leon's numbers),
-the pupil tests on `N_PUPIL_RECS` of them (the first, and the one with the largest clock change) plus every recording
-whose camera-vs-2P lag is more than 0.15 s off the animal's median, and a figure of one
-example recording (the one with the largest difference between our clock and Leon's):
+This section runs the tests animal by animal and draws one example figure per animal.
 
-* **a** 60 s with a running bout: raw running speed (black), our centred 2.5-s box (green), Leon's box ahead (red,
-  dashed); face motion energy on our clock and on Leon's; pupil long axis, set 4 (red) and set 12 (blue; gaps =
+- **Timing tests**: on **all** natural-image recordings of the animal (placement, neural lags, Leon's numbers).
+- **Pupil tests**: on `N_PUPIL_RECS` of them (the first, and the one with the largest clock change), plus every
+  recording whose camera-vs-2P lag is more than 0.15 s off the animal's median.
+- **Example figure**: one recording, the one with the largest difference between our clock and Leon's.
+
+Panels of the example figure:
+
+* **a** 60 s with a running bout: raw running speed = the export (black), the October release's centred 2.5-s box
+  (green, for comparison), Leon's box ahead (red, dashed); face motion energy on our clock and on Leon's; pupil long axis, set 4 (red) and set 12 (blue; gaps =
   rejected frames).
-* **b** 4 s zoom on image onsets: the behaviour window `[on, on+n)` (both exports, blue) and the neural response
-  window `[on+3, on+3+n)` (grey), for reference.
+* **b** 4 s zoom on image onsets: Leon's behaviour window `[on, on+n)` (red) and the export's behaviour window, which
+  is the neural response window `[on+3, on+3+n)` (blue).
 * **c** Placement test, every recording of the animal (thin) and the example (thick): our clock, Leon's
   `gate_rule`, and the original first-*n* rule.
 * **d** Neural population against running (DAQ) and against face motion on each clock.
-* **e** Pupil light response: ours (our clock, set 12) and Leon's (`gate_rule`, set 4); the dotted line separates
-  the effect of the fit from that of the clock (our clock, set 4).
+* **e** Pupil light response: ours (our clock, set 12) and Leon's (`gate_rule`, set 4). The dotted line (our clock,
+  set 4) separates the effect of the fit from that of the clock.
 * **f** Trial-window sweep: correlation of the trial's behaviour with the population response as the window start
-  moves; the behaviour window start (both exports) and the response window start marked.
+  moves. The behaviour window start (both exports) and the response window start are marked.
 * **g** One video frame with both pupil fits: set 4 (red, dashed) and set 12 (blue).
 """)
 
@@ -378,8 +411,12 @@ def eye_frame(ax, rec, P, i=None):
     import cv2
     video = (pupil.PupilEllipseFitting.ImageFit & P["key"]).fetch1("video_file")
     e12, e4 = P[PUPIL_SET]["ell"], P[4]["ell"]
+    def drawable(e):  # an ellipse dict with finite axes, angle and centre (some set-4 frames carry NaN axes)
+        return bool(e) and all(np.isfinite(float(e.get(k) if e.get(k) is not None else np.nan)) for k in ("a", "b", "angle_to_x", "X0_in", "Y0_in"))
     if i is None:
-        good = [j for j in range(0, len(e12), 997) if e12[j] and e12[j].get("accepted") and e4[j]]
+        good = [j for j in range(0, len(e12), 997) if e12[j] and e12[j].get("accepted") and drawable(e12[j]) and e12[j].get("X0+ir") is not None and drawable(e4[j])]
+        if not good:
+            ax.text(0.5, 0.5, "no frame with both ellipses", ha="center", transform=ax.transAxes); ax.axis("off"); return
         i = good[len(good) // 2]
     cap = cv2.VideoCapture(video); cap.set(cv2.CAP_PROP_POS_FRAMES, int(i)); ok, fr = cap.read(); cap.release()
     if not ok:
@@ -405,7 +442,7 @@ def animal_figure(mouse, ex, rows, curves_all):
     tw, vw = K["tw"], K["vw"]; cen = box(tw, vw, "centred"); ahe = box(tw, vw, "ahead")
     t_mid = tw[np.argmax(np.convolve(np.abs(vw), np.ones(3000) / 3000, "same"))]; sel = (tw > t_mid - 30) & (tw < t_mid + 30)
     sub = gs[0, :].subgridspec(3, 1, hspace=0.35); a0 = fig.add_subplot(sub[0])
-    a0.plot(tw[sel] - t_mid, vw[sel], color=COL["raw"], lw=0.3, label="raw"); a0.plot(tw[sel] - t_mid, cen[sel], color=COL["centred"], label="centred (ours)")
+    a0.plot(tw[sel] - t_mid, vw[sel], color=COL["raw"], lw=0.3, label="raw = export"); a0.plot(tw[sel] - t_mid, cen[sel], color=COL["centred"], label="centred 2.5 s (Oct release)")
     a0.plot(tw[sel] - t_mid, ahe[sel], color=COL["ahead"], ls="--", label="ahead (Leon)"); a0.set_ylabel("running\n(cm/s)")
     a0.legend(ncol=3, loc="lower right", bbox_to_anchor=(1, 0.98), fontsize=5.5); a0.set_title(f"a  {mouse} {R['scan']} ({R['date']}): our clock = {R['sync_method']}, "
                                                       f"ours − Leon's = {R['offset_ours_minus_leon_s']:+.3f} s", loc="left")
@@ -429,8 +466,8 @@ def animal_figure(mouse, ex, rows, curves_all):
     for j, f0 in enumerate(onf):
         ax.axvline(ft[f0] - t0, color="k", lw=0.5)
         ax.add_patch(plt.Rectangle((ft[f0 + BEHAVIOR_OFFSET] - t0, 0.55), ft[f0 + BEHAVIOR_OFFSET + n] - ft[f0 + BEHAVIOR_OFFSET], 0.35, color=COL["ours"], alpha=0.5, lw=0))
-        ax.add_patch(plt.Rectangle((ft[f0 + RESPONSE_OFFSET] - t0, 0.1), ft[f0 + RESPONSE_OFFSET + n] - ft[f0 + RESPONSE_OFFSET], 0.35, color="0.6", alpha=0.5, lw=0))
-    ax.set_xlim(-0.1, ft[onf[-1] + n + 4] - t0); ax.set_ylim(0, 1); ax.set_yticks([0.27, 0.72]); ax.set_yticklabels(["response\n(neural)", "behaviour\n(both)"])
+        ax.add_patch(plt.Rectangle((ft[f0] - t0, 0.1), ft[f0 + n] - ft[f0], 0.35, color=COL["leon"], alpha=0.5, lw=0))
+    ax.set_xlim(-0.1, ft[onf[-1] + n + 4] - t0); ax.set_ylim(0, 1); ax.set_yticks([0.27, 0.72]); ax.set_yticklabels(["Leon's\nbehaviour", "export:\nbehaviour =\nresponse"])
     ax.set_xlabel("s from an onset (black lines)"); ax.set_title("b  behaviour windows", loc="left")
     # c: placement
     ax = fig.add_subplot(gs[1, 1])
@@ -460,16 +497,16 @@ def animal_figure(mouse, ex, rows, curves_all):
     # f: window sweep
     ax = fig.add_subplot(gs[2, 1]); ks = cv["sweep_k"]; fps = 1 / np.median(np.diff(K["ft"]))
     ax.plot(ks / fps, cv["sweep_running"], color=COL["raw"], label="raw running"); ax.plot(ks / fps, cv["sweep_motion"], color=COL["ours"], label="face motion (ours)")
-    ax.axvline(BEHAVIOR_OFFSET / fps, color=COL["ours"], lw=0.8, label="behaviour window start (both)"); ax.axvline(RESPONSE_OFFSET / fps, color="0.6", lw=0.8, label="response window start")
+    ax.axvline(0, color=COL["leon"], lw=0.8, label="Leon's behaviour window start"); ax.axvline(BEHAVIOR_OFFSET / fps, color=COL["ours"], lw=0.8, label="export: behaviour = response window start")
     ax.axvline(RESPONSE_OFFSET / fps, color="k", lw=0.3, ls=":")
     ax.set_xlabel("window start from onset (s)"); ax.set_ylabel("r(behaviour, response)"); ax.legend(loc="lower left", fontsize=5)
     ax.set_title("f  trial-window sweep", loc="left")
     # trial-level: Leon's running against ours
     ax = fig.add_subplot(gs[2, 2])
     if K["L"] is not None:
-        on = K["tr"].on_frame.to_numpy(); x = np.interp(K["ft"], tw, cen)[window_index(on, RESPONSE_OFFSET, n)].mean(1)
+        on = K["tr"].on_frame.to_numpy(); x = np.interp(K["ft"], tw, vw)[window_index(on, BEHAVIOR_OFFSET, n)].mean(1)
         ax.plot(x, K["L"]["running"], ".", ms=1, color="k", alpha=0.3)
-        ax.set_xlabel("ours: centred, cm/s, [on, on+n)"); ax.set_ylabel("Leon's file: deg/s")
+        ax.set_xlabel("export: unfiltered, cm/s, [on+3, on+3+n)"); ax.set_ylabel("Leon's file: deg/s")
         ax.set_title(f"trial running: r = {np.corrcoef(x, K['L']['running'])[0, 1]:.2f}", loc="left")
     # g: eye frame
     ax = fig.add_subplot(gs[3, 0:2])
@@ -497,8 +534,13 @@ def animal_figure(mouse, ex, rows, curves_all):
 md(r"""
 ## 5. Run
 
-For each animal: all recordings without the pupil tests, then the pupil tests on the chosen ones; the example figure;
-the animal's table. The cohort table follows in section 6. With all 11 mice this takes several hours on TATCHU3.
+This section runs everything. For each animal, in order:
+1. all recordings without the pupil tests;
+2. the pupil tests on the chosen recordings;
+3. the example figure;
+4. the animal's table.
+
+The cohort table follows in section 6. With all 11 mice this takes several hours on TATCHU3.
 """)
 
 code(r"""
@@ -546,7 +588,8 @@ for mouse in MICE:
 md(r"""
 ## 6. The cohort
 
-One row per recording; then the summary per animal. **What sound timing looks like:**
+This section lists one row per recording, then the summary per animal. The table below says what sound timing looks
+like in each test.
 
 | test | sound | what a wrong clock does |
 |---|---|---|
@@ -555,7 +598,7 @@ One row per recording; then the summary per animal. **What sound timing looks li
 | trial shift of the delivered values against Leon's file | best match at shift 0 | a one-trial shift shows up as a best match at ±1 |
 | Leon's face motion reproduced | r = 1 under the clock his export used | identifies his clock |
 | Leon's running reproduced | r = 1 under the filter his export used | identifies his filter |
-| running filter lag vs raw | centred ≈ 0; ahead ≈ −1.25 s (it looks 1.25 s into the future) | — |
+| running filter lag vs raw | centred ≈ 0; ahead ≈ −1.25 s: it averages the next 2.5 s, so its value at a time describes running about 1.25 s later (the "1.35 trials late" of the review) | — |
 """)
 
 code(r"""
@@ -600,7 +643,8 @@ plt.tight_layout(); plt.show()
 md(r"""
 ## 7. Verdict
 
-Printed from the numbers above, per test; a criterion that fails names the recordings.
+This section prints the verdict per test, computed from the numbers above. A criterion that fails names the
+recordings.
 """)
 
 code(r"""
