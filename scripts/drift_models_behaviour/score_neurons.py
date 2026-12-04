@@ -12,7 +12,8 @@ from driftmodels.metrics.correlations import correlations_all_neurons_one_scan
 
 DATA = {"leon": "/mnt/data/leonk/inception_loops_input/split_data_pooledcentered/",
         "leon_own": "/mnt/data/leonk/inception_loops_input/split_data_pooledcentered/",
-        "ours": os.path.expanduser("~/drift_bench_behav/trees/ours_pc/")}
+        "ours": os.path.expanduser("~/drift_bench_behav/trees/ours_pc/"),
+        "slope": os.path.expanduser("~/drift_bench_behav/trees/ours_slope/")}
 os.chdir(os.path.expanduser("~/drift_bench_behav/dm"))
 out = sys.argv[1]
 ckpts = sys.argv[2:] or sorted(p[:-len(".config.json")] for p in glob.glob("temp/models/cross_day_behcmp_*/*/*.config.json"))

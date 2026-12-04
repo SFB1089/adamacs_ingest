@@ -412,7 +412,7 @@ def eye_frame(ax, rec, P, i=None):
     video = (pupil.PupilEllipseFitting.ImageFit & P["key"]).fetch1("video_file")
     e12, e4 = P[PUPIL_SET]["ell"], P[4]["ell"]
     def drawable(e):  # an ellipse dict with finite axes, angle and centre (some set-4 frames carry NaN axes)
-        return bool(e) and all(np.isfinite(float(e.get(k) if e.get(k) is not None else np.nan)) for k in ("a", "b", "angle_to_x", "X0_in", "Y0_in"))
+        return bool(e) and all(np.isfinite(float(e.get(k) if e.get(k) is not None else np.nan)) for k in ("long_axis", "short_axis", "angle_to_x", "X0_in", "Y0_in"))
     if i is None:
         good = [j for j in range(0, len(e12), 997) if e12[j] and e12[j].get("accepted") and drawable(e12[j]) and e12[j].get("X0+ir") is not None and drawable(e4[j])]
         if not good:
@@ -431,7 +431,7 @@ def eye_frame(ax, rec, P, i=None):
             return e["X0+ir"], e["Y0+ir"]
         return e["X0_in"] + off[0], e["Y0_in"] + off[1]
     for e, c, ls in ((e4[i], COL["set4"], "--"), (e12[i], COL["set12"], "-")):
-        ax.add_patch(Ellipse(centre(e), 2 * e["a"], 2 * e["b"], angle=np.degrees(e["angle_to_x"]), fill=False, ec=c, ls=ls, lw=0.9))
+        ax.add_patch(Ellipse(centre(e), 2 * e["long_axis"], 2 * e["short_axis"], angle=np.degrees(e["angle_to_x"]), fill=False, ec=c, ls=ls, lw=0.9))
     ax.set_xlim(x0, x0 + 180); ax.set_ylim(y0 + 120, y0); ax.axis("off")
     ax.set_title(f"g  frame {i}: set 4 (dashed) {e4[i]['long_axis']:.0f} px, set 12 {e12[i]['long_axis']:.0f} px", loc="left")
 
