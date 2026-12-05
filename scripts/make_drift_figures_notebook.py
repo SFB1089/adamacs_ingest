@@ -615,7 +615,8 @@ All 11 mice of the drift dataset, from the database.
   recording has `aux_photodiode` events (screen onset measured per trial); open: screen delay assumed (+3 frames).
   Colour: where the camera frame times come from. **Blue and gray are the same timing** (the gate rule): blue = the
   gate-rule times were computed earlier and stored as `bench2p_face_frames` events, gray = computed from the trigger
-  pulses at export. **Orange** = start anchor, the correction for 4 recordings. Figure 10 shows why.
+  pulses at export. **Orange** = start anchor, the correction for 4 recordings. Figure 10 shows the rules, figure 11 how the start anchor
+  was found and tested.
 - **b**, Neurons tracked across all sessions of each stimulus, with the CellReg run used (single-stimulus run, or the
   joint images + gratings run where it tracks more neurons: ROS-2210).
 - **c**, Indicator and CASCADE window per mouse.
@@ -691,7 +692,7 @@ video frame must be matched to its pulse:
   video's frames. **Same numbers as the gate rule** (panel b).
 - **Start anchor** (frame `i` = pulse `121 + i`, counted from the gate opening): used only when the unsaved count is not
   121 ± 5. Then the video ran on past the gate end, and counting back from the gate end shifts every frame by
-  (121 − unsaved) / 60 s. Independent check: body-camera paw speed matches the treadmill only with the start anchor.
+  (121 − unsaved) / 60 s. **How this rule was found and tested: figure 11.**
 
 Panels:
 - **a**, A normal recording (blue in figure 9) at the gate opening and at the gate end: trigger pulses (grey ticks),
@@ -769,6 +770,126 @@ r2 = clock_panel(d1, d2, ex_or.rec, ex_or.label, ("gate_rule", "start_anchored")
 tg, ts_ = np.asarray(r2["gate_rule"]["frame_times"], float), np.asarray(r2["start_anchored"]["frame_times"], float); k = min(tg.size, ts_.size)
 d1.text(0.0, 1.10, f"orange: {ex_or.mouse} {ex_or.scan}, {int(ex_or.unsaved)} unsaved pulses (outside 121 ± 5)\ngate rule − start anchor = {np.nanmedian(tg[:k] - ts_[:k]):+.2f} s: the video runs past the gate end", transform=d1.transAxes, fontsize=5.5)
 save(fig, "fig10_camera_clock"); plt.show()
+""")
+
+md(r"""
+## Figure 11 · How the start anchor (orange) was found, and why it is the right fix
+
+**Step 1 · What is certain.** The camera never saves its first ~121 triggered frames (a warm-up). In 230 of the 234
+recordings the unsaved count `N − n` is 116–125 (median 122; figure 10c). So the **start** of every video is known: the first
+saved frame belongs to pulse ≈ 121 after the gate opens.
+
+**Step 2 · What the gate rule adds.** The gate rule also assumes that the **last** saved frame belongs to the last
+pulse before the gate closes. When `N − n` ≈ 121 the two ends agree, and counting from the start or from the end gives
+the same frame times (panel a, top).
+
+**Step 3 · Where the two ends disagree.** In 4 recordings `N − n` is 78, 87, 140 and 129. Then the warm-up and the gate
+end cannot both be right: one end has to be trusted. Counting from the end instead of from the start moves every
+frame by (121 − (`N − n`)) / 60 s: +0.72, +0.57, −0.32 and −0.13 s. With 78 unsaved, the video went on for 43 frames
+(0.72 s) after the gate closed; the gate rule squeezes those 43 frames back into the gate and puts every frame 0.72 s
+too early (panel a, bottom).
+
+**Step 4 · Which end is right: two physical tests.** Neither uses neural data or a model.
+- **Paws vs treadmill (panel b).** The body camera runs on the same trigger line. Its paw speed must rise and fall with
+  the treadmill belt speed recorded by the DAQ. We measure how far the paw trace must be shifted to match the belt,
+  with frames timed by the gate rule. If the gate rule were right the shift would be 0; if the start anchor were right
+  it would be the predicted shift (121 − unsaved) / 60 s. Normal recordings sit at 0 (both rules agree there; a constant
+  −25 ms in all of them). The 4 odd recordings lie on the start-anchor line, 2–54 ms from it, and 0.35–0.72 s away from
+  the gate rule.
+- **Pupil after the image (panel c).** The pupil constricts after a bright image with a latency typical for each mouse
+  (about 0.5 s, from that mouse's normal recordings). Timed by the gate rule, the pupil of ROS-1881 scan9FPZHKKB reacts
+  0.27 s **before** the image appears, which is impossible. With the start anchor it reacts after 0.45 s, the
+  mouse's usual latency. All 4 recordings move to within 50 ms of their mouse's typical latency.
+- **Panel d** sums up both tests per recording: the error of the gate rule (grey) and of the start anchor (orange);
+  shaded: less than one 2P frame (33 ms).
+
+The body camera has its own frame count (in ROS-1912 scan9FQACAG8 and ROS-2356 scan9G2HLHF1: 97 unsaved, the face
+camera 140 and 129). Each camera is anchored by its own count: the paw test checks the body camera's start anchor, the
+pupil test the face camera's.
+
+**Step 5 · The fix.** For a recording whose unsaved count is outside 121 ± 5, frame `i` gets trigger pulse `121 + i`
+after the gate opens (the start anchor). The camera keeps receiving trigger pulses after the gate closes, so frames
+past the gate end still get their pulse; only frames after the very last pulse get no time (20 and 22 frames at the
+end of the two ROS-1881 recordings). The rule is chosen by the count, not from a list of recordings
+(`facemap.choose_sync_method`, `FrameSync` method `start_anchored`), and the export uses it. Leon's camera times in
+these 4 recordings are off by 0.72, 0.57, 0.32 and 0.13 s; in all other recordings they equal ours.
+
+Data: per-recording test results of the v1-drift-audit (`figures_fable/tables/behaviour/sync_summary.csv`, scripts
+`b10_sync_frame.py`, `b11_sync_summary.py`), copied to `data/event_correction/camera_sync_evidence.csv`.
+""")
+
+code(r"""
+EV = pd.read_csv("data/event_correction/camera_sync_evidence.csv")
+EV["fps"] = 1000 / EV.pulse_dt_ms_median
+EV["odd"] = (EV.unsaved_in_gate - 121).abs() > 5
+EV["pupil_start_s"] = EV.pupil_latency_s + EV.predicted_start_anchor_offset_s      # latency if the face frames are start-anchored
+norm, odd = EV[~EV.odd], EV[EV.odd]
+print(f"normal recordings: {len(norm)} | unsaved {norm.unsaved_in_gate.min()}-{norm.unsaved_in_gate.max()}, median {norm.unsaved_in_gate.median():.0f}")
+pn = norm[norm.A1_informative.astype(bool)]
+print(f"paw - treadmill lag under the gate rule, normal recordings: median {pn.A1_delta_s.median()*1000:.0f} ms, robust SD {1.4826*(pn.A1_delta_s - pn.A1_delta_s.median()).abs().median()*1000:.0f} ms (n = {len(pn)})")
+T = odd.assign(paw_gate_ms=odd.A1_delta_s * 1000, paw_start_ms=(odd.A1_delta_s - odd.predicted_start_anchor_offset_body_s) * 1000,
+               pupil_gate_ms=(odd.pupil_latency_s - odd.pupil_latency_typical_s) * 1000, pupil_start_ms=(odd.pupil_start_s - odd.pupil_latency_typical_s) * 1000)
+print("\nthe 4 recordings: error of each rule (ms; paw: lag to the belt; pupil: latency minus the mouse's typical latency)")
+print(T[["animal", "scan", "unsaved_in_gate", "body_unsaved_in_gate", "paw_gate_ms", "paw_start_ms", "pupil_gate_ms", "pupil_start_ms"]].round(0).to_string(index=False))
+""")
+
+code(r"""
+OR, GR = "#D55E00", "#999999"
+fig = plt.figure(figsize=(W2, 0.72 * W2)); gs = fig.add_gridspec(2, 3, height_ratios=[1.0, 1.25], hspace=0.28, wspace=0.45)
+
+# a: schematic, not to scale
+ax = fig.add_subplot(gs[0, :]); panel(ax, "a", x=-0.02, y=1.0); ax.set_xlim(-1.2, 14.6); ax.set_ylim(-0.1, 9.6); ax.axis("off")
+def strip(y0, title, video_end, note_gate, note_start, shift):
+    ax.text(-1.2, y0 + 3.05, title, fontsize=6, fontweight="bold", va="bottom")
+    ax.add_patch(plt.Rectangle((0, y0 + 2.0), 10, 0.75, color="0.93", lw=0)); ax.vlines(np.arange(0.1, 10, 0.2), y0 + 2.05, y0 + 2.7, color="0.55", lw=0.4)
+    ax.vlines(np.arange(10.1, 11.6, 0.2), y0 + 2.05, y0 + 2.7, color="0.8", lw=0.4)
+    ax.text(0, y0 + 2.8, "gate opens", fontsize=5); ax.text(10, y0 + 2.8, "gate closes", fontsize=5, ha="right"); ax.text(-0.15, y0 + 2.38, "trigger pulses", fontsize=5.5, ha="right", va="center")
+    ax.add_patch(plt.Rectangle((0, y0 + 1.0), 2.0, 0.65, fc="white", ec="0.5", hatch="////", lw=0.4)); ax.text(1.0, y0 + 1.32, "warm-up\n121 not saved", fontsize=4.5, ha="center", va="center")
+    ax.add_patch(plt.Rectangle((2.0, y0 + 1.0), video_end - 2.0, 0.65, color=COL["oasis"], alpha=0.35, lw=0)); ax.text(-0.15, y0 + 1.32, "saved video (true)", fontsize=5.5, ha="right", va="center")
+    ax.add_patch(plt.Rectangle((2.0 - shift, y0 + 0.0), video_end - 2.0, 0.65, color=GR, alpha=0.6, lw=0)); ax.text(-0.15, y0 + 0.32, "gate rule", fontsize=5.5, ha="right", va="center")
+    ax.add_patch(plt.Rectangle((2.0, y0 - 0.85), video_end - 2.0, 0.65, color=OR, alpha=0.6, lw=0)); ax.text(-0.15, y0 - 0.53, "start anchor", fontsize=5.5, ha="right", va="center")
+    for x in (0, 10): ax.plot([x, x], [y0 - 0.9, y0 + 2.75], color="k", lw=0.4, ls=":")
+    ax.text(video_end + 0.25, y0 + 0.32, note_gate, fontsize=5, va="center"); ax.text(video_end + 0.25, y0 - 0.53, note_start, fontsize=5, va="center")
+strip(5.6, "normal (230 recordings): N − n ≈ 121", 10.0, "last frame on the last pulse: identical", "first frame on pulse 121: identical", 0.0)
+strip(0.9, "ROS-1881 scan9FPZHKKB: N − n = 78 (the video runs 43 frames past the gate end)", 10.71, "← every frame 43 pulses (0.72 s) too early", "frames on the right pulses; the last 43\ntake the pulses after the gate end", 0.71)
+
+# b: paw vs treadmill
+ax = fig.add_subplot(gs[1, 0]); panel(ax, "b", x=-0.3)
+d = EV[EV.A1_informative.astype(bool)]; x = d.predicted_start_anchor_offset_body_s; y = d.A1_delta_s
+lim = np.array([-0.45, 0.85]); ax.plot(lim, lim, color=OR, lw=0.8); ax.axhline(0, color=GR, lw=0.8)
+ax.text(0.62, 0.70, "start anchor\nright", color=OR, fontsize=5, ha="right"); ax.text(0.84, 0.03, "gate rule right", color=GR, fontsize=5, ha="right", va="bottom")
+dn = d[~d.odd]; ax.scatter(dn.predicted_start_anchor_offset_body_s, dn.A1_delta_s, s=4, color="0.35", lw=0, label=f"normal ({len(dn)})")
+do = d[d.odd]; ax.errorbar(do.predicted_start_anchor_offset_body_s, do.A1_delta_s, yerr=[do.A1_delta_s - do.A1_lo_s, do.A1_hi_s - do.A1_delta_s], fmt="o", ms=3, color=OR, lw=0.6, label="the 4 odd recordings")
+ax.set_xlim(lim); ax.set_ylim(lim); ax.set_aspect("equal")
+ax.set_xlabel("shift predicted by the start anchor (s)\n(121 − unsaved) / 60"); ax.set_ylabel("paw-to-belt lag, gate-rule timing (s)")
+ax.legend(frameon=False, fontsize=5, loc="upper left"); ax.set_title("body camera: paws vs treadmill", loc="left", fontsize=6)
+
+# c: pupil latency
+ax = fig.add_subplot(gs[1, 1]); panel(ax, "c", x=-0.3)
+pn = EV[EV.pupil_informative.astype(bool) & ~EV.odd & (EV.stim == "NI")]
+ax.axhspan(-0.5, 0, color="0.92", lw=0); ax.text(0.0, -0.25, "pupil reacts before\nthe image: impossible", fontsize=5, ha="center", va="center")
+ax.scatter(np.random.default_rng(0).uniform(-0.25, 0.25, len(pn)), pn.pupil_latency_s, s=4, color="0.35", lw=0)
+for k, (_, r) in enumerate(odd.iterrows()):
+    xx = 1 + k * 0.33
+    ax.annotate("", xy=(xx, r.pupil_start_s), xytext=(xx, r.pupil_latency_s), arrowprops=dict(arrowstyle="->", lw=0.6, color="k"))
+    ax.plot(xx, r.pupil_latency_s, "o", ms=3, color=GR); ax.plot(xx, r.pupil_start_s, "o", ms=3, color=OR)
+    ax.plot([xx - 0.12, xx + 0.12], [r.pupil_latency_typical_s] * 2, color="k", lw=0.8)
+    ax.text(xx, -0.48, f"{r.animal[4:]}\n{r.scan[-4:]}", fontsize=4, ha="center", va="bottom")
+ax.set_xticks([0, 1.5]); ax.set_xticklabels([f"normal\n({len(pn)})", "the 4 odd\nrecordings"]); ax.set_xlim(-0.6, 2.3); ax.set_ylim(-0.5, 1.05)
+ax.set_ylabel("pupil latency after image onset (s)"); ax.set_title("face camera: pupil light response", loc="left", fontsize=6)
+ax.text(-0.55, 0.33, "grey: gate rule\norange: start anchor\n— typical for the mouse", fontsize=4.5, ha="left", va="top")
+
+# d: error of each rule
+ax = fig.add_subplot(gs[1, 2]); panel(ax, "d", x=-0.45)
+labs = [f"{r.animal}\n{r.scan}" for _, r in odd.iterrows()]; yy = np.arange(len(odd))
+for off, gcol, scol, mk, name in ((-0.15, "paw_gate_ms", "paw_start_ms", "s", "paws"), (0.15, "pupil_gate_ms", "pupil_start_ms", "o", "pupil")):
+    g_, s_ = np.abs(T[gcol].values) / 1000, np.abs(T[scol].values) / 1000
+    for i in range(len(odd)): ax.plot([s_[i], g_[i]], [yy[i] + off] * 2, color="0.8", lw=0.8, zorder=0)
+    ax.scatter(g_, yy + off, marker=mk, s=10, color=GR, lw=0); ax.scatter(s_, yy + off, marker=mk, s=10, color=OR, lw=0, label=name)
+ax.set_yticks(yy); ax.set_yticklabels(labs, fontsize=4.8); ax.invert_yaxis(); ax.set_xlim(-0.02, 0.8)
+ax.axvspan(0, 1 / 30, color="0.93", lw=0, zorder=-1)
+ax.set_xlabel("timing error (s)"); ax.set_title("error of each rule (■ paws, ● pupil)", loc="left", fontsize=6)
+save(fig, "fig11_start_anchor"); plt.show()
 """)
 
 md(r"""
