@@ -613,7 +613,9 @@ All 11 mice of the drift dataset, from the database.
 
 - **a**, Every recording by day (columns: recording order). Upper marker: natural images; lower: gratings. Filled: the
   recording has `aux_photodiode` events (screen onset measured per trial); open: screen delay assumed (+3 frames).
-  Colour: the camera clock rule (stored frame events, gate rule, start anchor).
+  Colour: where the camera frame times come from. **Blue and gray are the same timing** (the gate rule): blue = the
+  gate-rule times were computed earlier and stored as `bench2p_face_frames` events, gray = computed from the trigger
+  pulses at export. **Orange** = start anchor, the correction for 4 recordings. Figure 10 shows why.
 - **b**, Neurons tracked across all sessions of each stimulus, with the CellReg run used (single-stimulus run, or the
   joint images + gratings run where it tracks more neurons: ROS-2210).
 - **c**, Indicator and CASCADE window per mouse.
@@ -671,6 +673,102 @@ ax.set_ylim(len(mice) - 0.4, -0.6); ax.set_xlim(0, 1)
 save(fig, "fig9_dataset"); plt.show()
 print(DS.groupby(["kind"]).agg(recordings=("scan", "size"), with_photodiode=("photodiode", "sum")).to_string())
 print(DS.groupby(["camera"]).size().to_string())
+""")
+
+# ------------------------------------------------------------------------------------------------------------------
+md(r"""
+## Figure 10 · The camera clock: one rule, stored or computed, and its four exceptions
+
+The face video has no time stamps. The DAQ records one trigger pulse (`aux_cam`, 60 Hz) per camera frame while the
+recording gate (`main_track_gate`) is open, but the camera does not save the first ~121 triggered frames. So each saved
+video frame must be matched to its pulse:
+
+- **Gate rule:** with `N` pulses in the gate and `n` video frames, frame `i` gets pulse `N − n + i`, i.e. the frames are
+  counted back from the gate end. The number of unsaved pulses is `N − n`; normally ≈ 121, and then this is the same as
+  skipping 121 pulses and counting forward (frame `i` = pulse `121 + i`).
+- **Stored frame events** (`event.Event` `bench2p_face_frames`): the camera-timing check of the v1-drift-audit computed
+  exactly these gate-rule times and stored them, for the recordings it covered. Used when their count equals the
+  video's frames. **Same numbers as the gate rule** (panel b).
+- **Start anchor** (frame `i` = pulse `121 + i`, counted from the gate opening): used only when the unsaved count is not
+  121 ± 5. Then the video ran on past the gate end, and counting back from the gate end shifts every frame by
+  (121 − unsaved) / 60 s. Independent check: body-camera paw speed matches the treadmill only with the start anchor.
+
+Panels:
+- **a**, A normal recording (blue in figure 9) at the gate opening and at the gate end: trigger pulses (grey ticks),
+  the first saved frame, and the frame times from the stored events and from the gate rule: the same ticks.
+- **b**, Largest difference between the stored frame times and the gate rule, for every blue recording.
+- **c**, Unsaved pulses (`N − n`) of every recording; band: 121 ± 5. The four outside it use the start anchor.
+- **d**, An orange recording: the video runs past the gate end; the gate rule (grey) places every frame too early; the
+  start anchor (orange, used) does not.
+""")
+
+code(r"""
+def clock_rows(rec, label):
+    seg = face_segment(rec, label)
+    rows = {r["sync_method"]: r for r in (facemap.FrameSync & seg).fetch(as_dict=True)}
+    sk = {"session_id": rec["session_id"], "scan_id": rec["scan_id"]}
+    aux = (event.Event & sk & {"event_type": "aux_cam"}).fetch("event_start_time", order_by="event_start_time").astype(float)
+    g0, g1 = [float(x[0]) for x in (event.Event & sk & {"event_type": "main_track_gate"}).fetch("event_start_time", "event_end_time", order_by="event_start_time")]
+    return rows, aux, g0, g1
+
+CL = []
+for m in SITES:
+    for kind, recs, label in (("images", recordings_of(m), "images"), ("gratings", grating_recordings(m), "gratings")):
+        for rec in recs:
+            try:
+                rows = {r["sync_method"]: r for r in (facemap.FrameSync & face_segment(rec, label)).fetch(as_dict=True)}
+            except Exception:
+                continue
+            rule = choose_sync_method(rows); d = np.nan
+            if rows["camera_frames"]["count_status"] == "exact" and rows["gate_rule"]["frame_times"] is not None:
+                a, b = np.asarray(rows["camera_frames"]["frame_times"], float), np.asarray(rows["gate_rule"]["frame_times"], float)
+                k = min(a.size, b.size); d = float(np.nanmax(np.abs(a[:k] - b[:k]))) * 1000
+            CL.append(dict(mouse=m, kind=kind, scan=rec["scan_id"], rule=rule, unsaved=rows["gate_rule"]["n_unsaved"], stored_vs_gate_ms=d, rec=rec, label=label))
+CL = pd.DataFrame(CL)
+print(CL.groupby("rule").size().to_string()); print("stored vs gate rule, largest difference over all blue recordings:", f"{CL.stored_vs_gate_ms.max():.3f} ms")
+""")
+
+code(r"""
+def clock_panel(axL, axR, rec, label, methods, cols, names):
+    rows, aux, g0, g1 = clock_rows(rec, label)
+    for ax, ref, (lo, hi), xl in ((axL, g0, (g0 - 0.2, g0 + 2.6), "s from gate opening"), (axR, g1, (g1 - 1.0, g1 + 0.6), "s from gate end")):
+        ax.axvspan(max(lo, g0) - ref, min(hi, g1) - ref, color="0.94", lw=0, zorder=0)
+        a = aux[(aux >= lo) & (aux <= hi)] - ref
+        ax.vlines(a, 2.6, 3.4, color="0.55", lw=0.4)
+        for y, m_, c in zip((1.5, 0.5), methods, cols):
+            t = np.asarray(rows[m_]["frame_times"], float); w = (t >= lo) & (t <= hi)
+            ax.vlines(t[w] - ref, y - 0.35, y + 0.35, color=c, lw=0.5)
+            if ax is axL and w.any():
+                ax.plot(t[w][0] - ref, y + 0.55, "v", ms=3, color=c)
+        ax.axvline(0, color="k", lw=0.5, ls=":")
+        ax.set_xlim(lo - ref, hi - ref); ax.set_ylim(-0.1, 3.8); ax.set_yticks([3, 1.5, 0.5]); ax.set_xlabel(xl)
+    axL.set_yticklabels(["trigger pulses", names[0], names[1]]); axR.set_yticklabels([])
+    axL.text(0.0, 3.55, "gate opens", fontsize=5, ha="left"); axR.text(0.0, 3.55, "gate closes", fontsize=5, ha="right")
+    return rows
+
+fig = plt.figure(figsize=(W2, 0.62 * W2)); gs = fig.add_gridspec(2, 3, width_ratios=[1.6, 1.0, 1.1], hspace=0.75, wspace=0.35)
+ex_blue = CL[(CL.rule == "camera_frames")].iloc[0]; ex_or = CL[CL.rule == "start_anchored"].sort_values("unsaved").iloc[0]
+sub = gs[0, 0].subgridspec(1, 2, wspace=0.12)
+a1, a2 = fig.add_subplot(sub[0]), fig.add_subplot(sub[1]); panel(a1, "a", x=-0.55, y=1.1)
+r_ = clock_panel(a1, a2, ex_blue.rec, ex_blue.label, ("camera_frames", "gate_rule"), ("#0072B2", "#999999"), ("stored frame events", "gate rule"))
+a1.text(0.0, 1.10, f"normal: {ex_blue.mouse} {ex_blue.scan}, {int(ex_blue.unsaved)} unsaved pulses\n▼ = first saved frame; blue and gray coincide", transform=a1.transAxes, fontsize=5.5)
+ax = fig.add_subplot(gs[0, 1]); panel(ax, "b", x=-0.32, y=1.06)
+v = CL.stored_vs_gate_ms.dropna(); ax.hist(v, bins=np.linspace(0, 1, 21), color="#0072B2")
+ax.set_xlabel("max |stored − gate rule| (ms)"); ax.set_ylabel("recordings"); ax.set_title(f"{len(v)} blue recordings: all {v.max():.1f} ms", loc="left", fontsize=5.5)
+ax = fig.add_subplot(gs[0:, 2]); panel(ax, "c", x=-0.25)
+mice = list(SITES); CAMC_ = {"camera_frames": "#0072B2", "gate_rule": "#999999", "start_anchored": "#D55E00"}
+ax.axvspan(116, 126, color="0.9", lw=0)
+for yi, m in enumerate(mice):
+    d = CL[CL.mouse == m]
+    ax.scatter(d.unsaved.astype(float), np.full(len(d), yi) + np.random.default_rng(yi).uniform(-0.25, 0.25, len(d)), s=5, c=[CAMC_[r] for r in d.rule], lw=0)
+ax.set_yticks(range(len(mice))); ax.set_yticklabels(mice, fontsize=5); ax.set_ylim(len(mice) - 0.4, -0.6)
+ax.set_xlabel("unsaved pulses (N − n)"); ax.set_xlim(60, 160); ax.text(121, -0.9, "121 ± 5", ha="center", fontsize=5)
+sub = gs[1, 0:2].subgridspec(1, 2, wspace=0.12)
+d1, d2 = fig.add_subplot(sub[0]), fig.add_subplot(sub[1]); panel(d1, "d", x=-0.3, y=1.1)
+r2 = clock_panel(d1, d2, ex_or.rec, ex_or.label, ("gate_rule", "start_anchored"), ("#999999", "#D55E00"), ("gate rule (wrong here)", "start anchor (used)"))
+tg, ts_ = np.asarray(r2["gate_rule"]["frame_times"], float), np.asarray(r2["start_anchored"]["frame_times"], float); k = min(tg.size, ts_.size)
+d1.text(0.0, 1.10, f"orange: {ex_or.mouse} {ex_or.scan}, {int(ex_or.unsaved)} unsaved pulses (outside 121 ± 5)\ngate rule − start anchor = {np.nanmedian(tg[:k] - ts_[:k]):+.2f} s: the video runs past the gate end", transform=d1.transAxes, fontsize=5.5)
+save(fig, "fig10_camera_clock"); plt.show()
 """)
 
 md(r"""
