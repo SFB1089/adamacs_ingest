@@ -38,6 +38,26 @@ events: `docs/EVENT_CORRECTION.md`. Figures: notebook 24.
 | `roselab_responsiveness.ScreenTiming` | recomputed 2026-12-05 (561 event sets, 180 with a photodiode) |
 | export | `scripts/run_drift_export.py` → natural images (OASIS, `responses_cascade25`, `responses_dff0`) and gratings (`MG_results`, `_cascade25`, `_dff0`, `_imgmatched`) |
 
+## Registration quality (checked 2026-12-05)
+
+Per CellReg run used: `notebooks/data/freeze/registration_qc.csv` (CellReg's own quality numbers, duplicate ROIs, and
+the neurons that are tracked and soma in every session). Every run scores 0.76–0.97 (`avg_register_score`) except
+**ROS-1985 gratings** (`4f4ebfda`, 0.24).
+
+- **Why it is low.** Two of its seven grating curations hold many duplicate ROIs: 260 (2025-01-08) and 399
+  (2025-01-18) ROIs with RoiQC `empty_f`, i.e. fully overlapped by another ROI, against 1–4 in the other five. A
+  duplicate sits on top of a real cell, so CellReg finds a near-identical neighbour for almost every cell. Its
+  true-negative score falls to 0.02 for cells tracked in all 7 sessions, and that pulls the run average down. The
+  matches themselves are confident: median lowest p_same 0.70 and true-positive score 0.91, both higher than in the
+  ROS-1985 natural-image run (0.97). The run's 7 empty columns are not the cause; the natural-image run has the same 7.
+- **The same pattern, weaker:** ROS-2328 gratings (`ec11e89c`, 0.76; 498 duplicate ROIs in one recording). Grating
+  curations carry far more duplicates than natural-image ones.
+- **Effect on the data.** 38 of the 3,550 neurons tracked and soma in every session (5 of 108 in ROS-1985 gratings)
+  include a duplicate ROI in at least one session; there their trace is neuropil only. The export flags them per
+  session (`roi_qc_rejected`); no neuron is dropped. Exclude flagged entries in analyses.
+- **Kept as is.** A new run without the duplicates would change identities in a dataset already handed out, for 5
+  flagged neurons. Future CellReg exports should leave out RoiQC `empty_f` ROIs.
+
 ## Not in the dataset
 
 - ROS-2210 natural-image global ids from Leon's images-only run (replaced by the joint run, see above).
