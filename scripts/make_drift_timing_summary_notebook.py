@@ -76,7 +76,7 @@ md(r"""
 Camera samples are averaged per 2P frame. A 2P frame without a sample takes the previous frame's value (Leon's
 binning).
 
-**Trial windows.** `n = off_frame − on_frame + 2` 2P frames; `on` = 2P frame nearest the **logged** onset.
+**Trial windows.** `n` = fixed per stimulus type in every session (natural images 17, gratings 92 2P frames; `docs/WINDOW_RULES.md`); `on` = 2P frame nearest the **logged** onset.
 
 | export | responses | behaviour, pupil, eye | offset |
 |---|---|---|---|

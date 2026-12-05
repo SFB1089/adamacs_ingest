@@ -26,7 +26,7 @@ for mouse in SITES:
         cur = curation_of(rec); soma = soma_query(cur).proj()
         if not len(imaging.Activity & cur & {"extraction_method": "cascade_inference_25ms_filter"}):
             continue
-        ft = frame_times_2p(rec); tr = image_trials(rec, ft); n = int(tr.off_frame[0] - tr.on_frame[0] + 2)
+        ft = frame_times_2p(rec); tr = image_trials(rec, ft); n = 17   # uniform window length for natural images (docs/WINDOW_RULES.md)
         test = (tr.tier == "test").to_numpy(); on = tr.on_frame.to_numpy()[test]; ids = tr.image_id.to_numpy()[test]
         tr_ = {}
         for name, em in (("oasis", TRACE), ("cascade", "cascade_inference_25ms_filter")):

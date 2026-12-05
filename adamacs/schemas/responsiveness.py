@@ -632,15 +632,47 @@ _READOUTS = {
          "CASCADE's 3-frame lead); DataJoint event time; raw mean, no baseline",
          "event", "frames", "onset", 0, "offset", 2, "first_onset", None, None, None, None, "explicit",
          "mean", 0.0, "none", "ttest"),
+    # ---- uniform window length (2026-12-05, supersedes 20-24) ------------------------------------------------------------
+    # One FIXED n per stimulus type for every session, never taken from a recording's trials: natural images n = 17 frames
+    # (0.50-s image: 15 frames + 2), gratings n = 92 (3.01-s grating: 90 + 2). 20-24 took n from the first trial
+    # (Leon's convention), which the cut-short first grating trial shortens to 80-91 frames in 113 of 117 recordings.
+    # Start and end both count from the onset frame, so every trial and session has exactly n frames.
+    25: ("uniform windows 2026-12-05, natural images, OASIS and dF/F0: frames [on + 3, on + 20) = 17 frames from the screen "
+         "onset (on + 3, photodiode); DataJoint event time; raw mean, no baseline",
+         "event", "frames", "onset", 3, "onset", 20, "per_onset", None, None, None, None, "explicit",
+         "mean", 0.0, "none", "ttest"),
+    26: ("uniform windows 2026-12-05, natural images, CASCADE 25 ms, GCaMP8s: frames [on + 1, on + 18) (17 frames; OASIS "
+         "window minus CASCADE's 2-frame lead); DataJoint event time; raw mean, no baseline",
+         "event", "frames", "onset", 1, "onset", 18, "per_onset", None, None, None, None, "explicit",
+         "mean", 0.0, "none", "ttest"),
+    27: ("uniform windows 2026-12-05, natural images, CASCADE 25 ms, GCaMP6s: frames [on, on + 17) (17 frames; 3-frame "
+         "lead); DataJoint event time; raw mean, no baseline",
+         "event", "frames", "onset", 0, "onset", 17, "per_onset", None, None, None, None, "explicit",
+         "mean", 0.0, "none", "ttest"),
+    28: ("uniform windows 2026-12-05, gratings, OASIS and dF/F0: frames [on + 3, on + 95) = 92 frames from the screen onset; "
+         "baseline (test only) [on - 57, on - 7) = 60-10 frames before the screen onset; DataJoint event time; raw mean; t-test",
+         "event", "frames", "onset", 3, "onset", 95, "per_onset", "onset", -57, "onset", -7, "explicit",
+         "mean", 0.0, "none", "ttest"),
+    29: ("uniform windows 2026-12-05, gratings, CASCADE 25 ms, GCaMP8s: frames [on + 1, on + 93) (92 frames; 2-frame lead); "
+         "baseline (test only) [on - 57, on - 7); DataJoint event time; raw mean; t-test",
+         "event", "frames", "onset", 1, "onset", 93, "per_onset", "onset", -57, "onset", -7, "explicit",
+         "mean", 0.0, "none", "ttest"),
+    30: ("uniform windows 2026-12-05, gratings, CASCADE 25 ms, GCaMP6s: frames [on, on + 92) (92 frames; 3-frame lead); "
+         "baseline (test only) [on - 57, on - 7); DataJoint event time; raw mean; t-test",
+         "event", "frames", "onset", 0, "onset", 92, "per_onset", "onset", -57, "onset", -7, "explicit",
+         "mean", 0.0, "none", "ttest"),
 }
+
+# Window length in 2P frames per stimulus type, the same in every session (docs/WINDOW_RULES.md); recordings are 29.9-30.0 Hz.
+WINDOW_FRAMES = {"nat_images_repeated": 17, "gratings": 92}
 
 # Standard read-out per paradigm x trace x indicator under the window rules of 2026-12-05 (docs/WINDOW_RULES.md).
 CASCADE_LEAD_FRAMES = {"GCaMP8s": 2, "GCaMP6s": 3}      # CASCADE 25 ms earlier than OASIS (trace cross-correlation)
 STANDARD_READOUT = {
-    ("gratings", "oasis"): 20, ("gratings", "dff0_r2"): 20,
-    ("gratings", "cascade25", "GCaMP8s"): 21, ("gratings", "cascade25", "GCaMP6s"): 22,
-    ("nat_images_repeated", "oasis"): 3, ("nat_images_repeated", "dff0_r2"): 3,
-    ("nat_images_repeated", "cascade25", "GCaMP8s"): 23, ("nat_images_repeated", "cascade25", "GCaMP6s"): 24,
+    ("gratings", "oasis"): 28, ("gratings", "dff0_r2"): 28,
+    ("gratings", "cascade25", "GCaMP8s"): 29, ("gratings", "cascade25", "GCaMP6s"): 30,
+    ("nat_images_repeated", "oasis"): 25, ("nat_images_repeated", "dff0_r2"): 25,
+    ("nat_images_repeated", "cascade25", "GCaMP8s"): 26, ("nat_images_repeated", "cascade25", "GCaMP6s"): 27,
 }
 
 
@@ -1388,7 +1420,27 @@ _STANDARD_RULES_V2 = [
 _STANDARD_RULES_V2 += [{**r, "cell_rule": r["cell_rule"] + "_pos", "direction": "positive",
                         "rule_note": (r["rule_note"].replace(" (two-sided)", "") + "; activated only")[:255]}
                        for r in _STANDARD_RULES_V2]
-STANDARD_RULE = {("gratings", "oasis"): "gratings_oasis_w2", ("gratings", "cascade25", "GCaMP8s"): "gratings_cascade25_gc8_w2",
+# Uniform-window rules (read-outs 25-30, fixed n per stimulus type; supersede the *_w2 rules, which used the first-trial n).
+_STANDARD_RULES_U = []
+for _sel, _par, _orc, _ro in (("gratings", "gratings", 0.18, {"oasis": 28, "gc8": 29, "gc6": 30}),
+                               ("images", "nat_images_repeated", 0.08, {"oasis": 25, "gc8": 26, "gc6": 27})):
+    for _k, _r in _ro.items():
+        _ts = "oasis" if _k == "oasis" else "cascade25"
+        _name = f"{_sel}_oasis_u" if _k == "oasis" else f"{_sel}_cascade25_{_k}_u"
+        _crit = ({"max_resp_p": 0.05, "zeta_idx": None} if _sel == "gratings" else {"max_zeta_p": 0.05, "zeta_idx": 1})
+        _STANDARD_RULES_U.append({"cell_rule": _name, "trace_source": _ts, "readout_idx": _r, "mask_type": "soma",
+                                  "min_oracle_r": _orc, **({"max_trace_value": 50.0} if _ts == "cascade25" else {}), **_crit,
+                                  "rule_note": f"{_par}, uniform windows 2026-12-05: read-out {_r}; "
+                                               + ("t-test p < 0.05 (two-sided)" if _sel == "gratings" else f"ZETA 1 on read-out {_r} p < 0.05")
+                                               + f"; oracle >= {_orc}; soma"})
+_STANDARD_RULES_U += [{**r, "cell_rule": r["cell_rule"] + "_pos", "direction": "positive",
+                       "rule_note": (r["rule_note"].replace(" (two-sided)", "") + "; activated only")[:255]} for r in _STANDARD_RULES_U]
+
+STANDARD_RULE = {("gratings", "oasis"): "gratings_oasis_u", ("gratings", "cascade25", "GCaMP8s"): "gratings_cascade25_gc8_u",
+                 ("gratings", "cascade25", "GCaMP6s"): "gratings_cascade25_gc6_u", ("nat_images_repeated", "oasis"): "images_oasis_u",
+                 ("nat_images_repeated", "cascade25", "GCaMP8s"): "images_cascade25_gc8_u",
+                 ("nat_images_repeated", "cascade25", "GCaMP6s"): "images_cascade25_gc6_u"}
+STANDARD_RULE_W2 = {("gratings", "oasis"): "gratings_oasis_w2", ("gratings", "cascade25", "GCaMP8s"): "gratings_cascade25_gc8_w2",
                  ("gratings", "cascade25", "GCaMP6s"): "gratings_cascade25_gc6_w2", ("nat_images_repeated", "oasis"): "images_oasis",
                  ("nat_images_repeated", "cascade25", "GCaMP8s"): "images_cascade25_gc8_w2",
                  ("nat_images_repeated", "cascade25", "GCaMP6s"): "images_cascade25_gc6_w2"}
@@ -1396,7 +1448,7 @@ STANDARD_RULE = {("gratings", "oasis"): "gratings_oasis_w2", ("gratings", "casca
 
 def standard_rule(event_selector: str, trace_source: str, line_name: str = None, positive: bool = False) -> str:
     """The standard CellRule (window rules 2026-12-05) for a paradigm, trace source and, for CASCADE, the indicator.
-    Natural images with OASIS keep 'images_oasis' (read-out 3 already is [on+3, on+3+n))."""
+    Uniform windows (read-outs 25-30, fixed n per stimulus type)."""
     key = (event_selector, trace_source, indicator_of(line_name)) if trace_source == "cascade25" else (event_selector, trace_source)
     return STANDARD_RULE[key] + ("_pos" if positive else "")
 
@@ -1439,7 +1491,7 @@ class CellRule(dj.Lookup):
     # repeats: re-derive it for a protocol other than 8 directions x ~20 repeats or 100 images x 10 repeats.
     # max_trace_value 50 = the v1-drift-audit CASCADE cut. Rules are named after the event selector they belong to.
     # (v8: the v6 rule 'zeta05_dff0' had no read-out; ZETA is now computed per read-out epoch, so it is not carried over)
-    contents = [{**_RULE_DEFAULTS, **r} for r in _STANDARD_RULES + _POSITIVE + _STANDARD_RULES_V2]
+    contents = [{**_RULE_DEFAULTS, **r} for r in _STANDARD_RULES + _POSITIVE + _STANDARD_RULES_V2 + _STANDARD_RULES_U]
 
 
 def _flags(r, *crit):

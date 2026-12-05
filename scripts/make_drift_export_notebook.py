@@ -38,7 +38,8 @@ his export, this notebook uses the fix and says so:
 
 | what | Leon's export | here |
 |---|---|---|
-| responses, trials, image ids, unit ids | DataJoint | the same tables, **identical values** (section 13) |
+| responses, trials, image ids, unit ids | DataJoint | the same tables, **identical values** with his window (section 13) |
+| window length n | `off − on + 2` of each recording's first trial (images 16–18, gratings 80–93) | **fixed per stimulus type in every session**: images 17, gratings 92 frames (`WINDOW_FRAMES`, docs/WINDOW_RULES.md) |
 | cross-session ids (`global_unit_ids`) | `Segmentation.Mask.roi_group` at export time | the CellReg run in `roselab_cell_registration` that his export used (section 7) |
 | camera frame times | gate rule (`aux_cam`, `main_track_gate`) | `roselab_facemap.FrameSync`: stored per-frame events, else the start anchor or gate rule chosen by the trigger count (section 8.2) |
 | pupil size and centre | ellipse through the DLC pupil markers + set-10 outlier rejection | image rim fit `PupilEllipseFitting` set **12** (v4.1) with its outlier rejection; eye angles added |
@@ -369,8 +370,11 @@ Always restrict `event.Event` by `session_id` **and** `scan_id`. The table has a
 starts with `session_id`.
 
 **From times to frames.** Each image onset and offset goes to the **nearest 2P frame** (on a tie, the earlier one).
-The window length `n = offset_frame − onset_frame + 2` is taken from the **first** trial and used for the whole
-recording (18 frames ≈ 0.6 s here).
+The window length is **n = 17 frames (0.57 s) in every recording** (`WINDOW_FRAMES`): the 0.50-s image is 15 frames,
+plus one frame at each end so that the window still covers the whole image after both edges were rounded to the
+nearest frame. Windows are uniform across trials and sessions (docs/WINDOW_RULES.md). Leon took
+`n = offset_frame − onset_frame + 2` from each recording's first trial (16–18 for natural images; the comparison with
+his files in section 13 uses his `n`).
 
 **Tiers** (the train/validation/test split) follow the image id:
 
@@ -439,7 +443,7 @@ def photodiode_onsets(rec, t_on):
 code(r"""
 ft0 = frame_times_2p(rec0)
 tr0 = image_trials(rec0, ft0)
-n0 = int(tr0.off_frame[0] - tr0.on_frame[0] + 2)
+n0 = WINDOW_FRAMES["images"]
 print(f"{len(ft0)} 2P frames at {1/np.median(np.diff(ft0)):.2f} Hz | {len(tr0)} trials | window n = {n0} frames")
 print(tr0.tier.value_counts().to_dict(), "| test images:", tr0[tr0.tier == "test"].image_id.nunique(),
       "shown", tr0[tr0.tier == "test"].image_id.value_counts().unique(), "times")
@@ -506,6 +510,15 @@ RESPONSE_OFFSET = 3              # frames between image onset and the response w
 BEHAVIOR_OFFSET = RESPONSE_OFFSET  # behaviour on the neurons' window (Leon's OASIS rule)
 ONSET_SOURCE = "event"           # "event": Leon's windows on the logged events | "photodiode": physical screen onsets
 DISPLAY_LATENCY_S = 0.1          # photodiode mode: event -> screen latency for trials without a photodiode onset
+# Window length n in 2P frames: ONE value per stimulus type, the same in every session (docs/WINDOW_RULES.md): the
+# stimulus duration in frames + 2 (0.50-s image: 15 + 2; 3.01-s grating: 90 + 2). Leon took n from each recording's
+# first trial; the first grating trial is cut short on the screen, which shortened n to 80-91 in 113 of 117 grating
+# recordings. leon_n() keeps his rule for the reproduction checks only.
+WINDOW_FRAMES = {"images": 17, "gratings": 92}
+
+def leon_n(tr):
+    "Leon's window length: off - on + 2 frames of the recording's first trial (reproduction checks only)."
+    return int(tr.off_frame.iloc[0] - tr.on_frame.iloc[0] + 2)
 
 def activity(cur):
     "Deconvolved activity (n_neurons x n_frames) of the soma ROIs, in mask order."
@@ -604,7 +617,7 @@ rec_d = next((r for m in SITES for r in recordings_of(m)
 if rec_d is None:
     print("no recording of SITES has photodiode events")
 else:
-    ft_d = frame_times_2p(rec_d); tr_d = image_trials(rec_d, ft_d); n_d = int(tr_d.off_frame[0] - tr_d.on_frame[0] + 2)
+    ft_d = frame_times_2p(rec_d); tr_d = image_trials(rec_d, ft_d); n_d = WINDOW_FRAMES["images"]
     act_d = activity(curation_of(rec_d)); test = (tr_d.tier == "test").to_numpy()
     lat = 1000 * (tr_d.t_on_diode - tr_d.t_on)
     print(f"{rec_d['scan_id']}: photodiode onset for {np.isfinite(lat).mean():.1%} of {len(tr_d)} images | "
@@ -1254,12 +1267,13 @@ def build_recording(mouse, rec, run_id, roi_group_ok=None, verbose=True):
     t0 = time.time(); say = (lambda *a: print(f"  [{time.time()-t0:5.0f} s]", *a)) if verbose else (lambda *a: None)
     cur = curation_of(rec); cells = cells_of(cur)
     ft = frame_times_2p(rec); tr = image_trials(rec, ft)
-    n = int(tr.off_frame[0] - tr.on_frame[0] + 2)
+    n, n_leon = WINDOW_FRAMES["images"], leon_n(tr)
     act = activity(cur)
     assert act.shape == (len(cells), len(ft)), (act.shape, len(cells), len(ft))
     rwin, bwin, rdesc, bdesc = windows(tr, ft, n)
     assert rwin.max() < len(ft) and bwin.max() < len(ft)
     responses = act[:, rwin].mean(-1).T
+    responses_leon = act[:, window_index(tr.on_frame, RESPONSE_OFFSET, n_leon)].mean(-1).T   # Leon's n: reproduction check only
     line_name = (subject.Subject * subject.Line & {"subject": mouse}).fetch1("line_name")
     on0 = tr.on_frame.to_numpy()
     extra, extra_win = {}, {}
@@ -1295,7 +1309,7 @@ def build_recording(mouse, rec, run_id, roi_group_ok=None, verbose=True):
     on, off = tr.on_frame.to_numpy(), tr.off_frame.to_numpy()
     pre_blank = np.r_[ft[on[0]], ft[on[1:]] - ft[off[:-1]]]   # first: time of the first onset frame (as Leon's)
     return dict(
-        mouse=mouse, rec=rec, cur=cur, n=n, date=str(s["session_datetime"])[:10], line=s["line_name"], area=area,
+        mouse=mouse, rec=rec, cur=cur, n=n, n_leon=n_leon, responses_leon=responses_leon, date=str(s["session_datetime"])[:10], line=s["line_name"], area=area,
         cells=cells, global_ids=gid, aligned=aligned, global_source=gsrc, cellreg_run_id=run_id,
         trials=tr, frame_trial_ts=ft[on], pre_blank=pre_blank, presentation=ft[off] - ft[on],
         responses=responses, responses_extra=extra, behavior=behavior_trials, pupil_center=pupil_trials,
@@ -1613,7 +1627,7 @@ def compare_with_leon(b):
     lp = np.stack([np.load(f"{d}/data/pupil_center/{i}.npy") for i in range(nt)])
     lid = np.array([image_number(s) for s in L("meta/trials/frame_image_id.npy")])
     r = lambda x, y: float(np.corrcoef(x, y)[0, 1])
-    lag = window_index(b["trials"].on_frame, 0, b["n"])      # Leon's behaviour window, for the FaceMap check
+    lag = window_index(b["trials"].on_frame, 0, b["n_leon"])  # Leon's behaviour window, for the FaceMap check
     return dict(
         scan=b["rec"]["scan_id"], trials=nt, neurons=len(b["cells"]),
         unit_ids=bool(np.array_equal(L("meta/neurons/unit_ids.npy"), b["cells"]["mask"])),
@@ -1621,7 +1635,8 @@ def compare_with_leon(b):
         coords_max_px=float(np.nanmax(np.abs(L("meta/neurons/cell_motor_coordinates.npy") - b["aligned"]))),
         image_ids=bool(np.array_equal(lid, b["trials"].image_id)), tiers=bool(np.array_equal(L("meta/trials/tiers.npy"), b["trials"].tier)),
         trial_ts=bool(np.allclose(L("meta/trials/frame_trial_ts.npy"), b["frame_trial_ts"])),
-        responses_max_rel=float(np.abs(lr - b["responses"]).max() / np.abs(lr).max()),
+        responses_max_rel=float(np.abs(lr - b["responses_leon"]).max() / np.abs(lr).max()),   # with Leon's n
+        n_leon=b["n_leon"], n_export=b["n"],
         r_running=r(lb[:, 0], b["behavior"][:, 0]), r_pupil_size=r(lb[:, 1], b["behavior"][:, 1]),
         r_pupil_deriv=r(lb[:, 2], b["behavior"][:, 2]), r_face_mov0=r(lb[:, 3], b["behavior"][:, 3]),
         r_face_mot0=r(lb[:, 13], b["behavior"][:, 13]), r_energy=r(lb[:, 23], b["behavior"][:, 23]),
@@ -1811,7 +1826,8 @@ for natural images: the window starts **3 frames after the logged onset** (`GRAT
 
 * `trial_resp`: OASIS mean over frames [on + 3, on + 3 + n);
 * `trial_base`: the same length, ending one frame before the screen onset: [on + 3 − n − 1, on + 3 − 1);
-* n = off − on + 2 of the first trial; `on` = nearest 2P frame of the logged onset.
+* n = 92 frames in every recording (the 3.01-s grating: 90 frames + 2; `WINDOW_FRAMES`); `on` = nearest 2P frame of
+  the logged onset. Leon took n from the first trial, which is cut short on the screen (80–91 in 113 of 117 recordings).
 
 **Why +3 (changed 2026-12-05; Leon used 0).** Gratings and natural images are shown by the same display pipeline. The
 photodiode (raw aux `.h5`, `responsiveness.ScreenTiming`) puts the grating on the screen about 80–120 ms after the
@@ -1847,16 +1863,18 @@ N_REPEATS = 15
 GRATING_KEY = {"trace_source": "oasis", "event_selector": "gratings", "readout_idx": 2}   # Leon's read-out (offset 0): reference only
 GRATING_OFFSET = 3     # frames: screen delay, as natural images (photodiode: 83-105 ms per mouse, aux_photodiode events)
 
-def grating_responses(rec, cur, offset=None, kind="oasis"):
+def grating_responses(rec, cur, offset=None, kind="oasis", n=None):
     '''Per mask: (mean over [on+offset, on+offset+n), control [on+offset-n-1, on+offset-1)), trials in onset order.
     kind 'oasis' | 'cascade25' | 'dff0'; offset None = the kind's window (OASIS and dF/F0 GRATING_OFFSET; CASCADE
-    GRATING_OFFSET minus its lead over OASIS). None if the trace is not stored.'''
+    GRATING_OFFSET minus its lead over OASIS); n None = WINDOW_FRAMES['gratings'] (uniform), 'leon' = the first trial's
+    off - on + 2 (reproduction checks). None if the trace is not stored.'''
     if offset is None:
         offset = GRATING_OFFSET
         if kind == "cascade25":
             offset -= CASCADE_LEAD[indicator((subject.Subject * subject.Line & {"subject": rec["subject"]}).fetch1("line_name"))]
     ft = frame_times_2p(rec); tr = grating_trials(rec, ft)
-    on = tr.on_frame.to_numpy(); n = int(tr.off_frame[0] - tr.on_frame[0] + 2)
+    on = tr.on_frame.to_numpy()
+    n = WINDOW_FRAMES["gratings"] if n is None else (leon_n(tr) if n == "leon" else int(n))
     if kind == "oasis":
         masks, traces = (imaging.Activity.Trace & cur & {"extraction_method": TRACE}).fetch("mask", "activity_trace", order_by="mask")
     elif kind == "cascade25":
@@ -1952,7 +1970,7 @@ def export_gratings(mouse, root=None, write=True, behaviour=True, run_id=None, v
     BEH = {k: np.full((S, len(DIRECTIONS), N_REPEATS), np.nan) for k in BEH_KEYS}
     sync, radii, offsets = [], [], []
     for j, (rec, cur) in enumerate(zip(gr, curs)):
-        rows = grating_responses(rec, cur, offset)
+        rows = grating_responses(rec, cur, offset, n=None if offset is None else "leon")   # offset given = reproduce Leon
         rows_x = {k: grating_responses(rec, cur, None, k) for k in RX}
         rej = set((dj.U("mask") & (imaging.RoiQC.Rejected & cur)).fetch("mask"))
         labels = grating_labels(cur)
@@ -1967,7 +1985,7 @@ def export_gratings(mouse, root=None, write=True, behaviour=True, run_id=None, v
         if behaviour:
             ft = frame_times_2p(rec); tr = grating_trials(rec, ft)
             assert np.array_equal(tr.label.to_numpy(), labels), f"{rec['scan_id']}: trial order differs between event.Event and EventSet"
-            beh, cam, pinfo_g = grating_behaviour(rec, tr, ft, int(tr.off_frame[0] - tr.on_frame[0] + 2))
+            beh, cam, pinfo_g = grating_behaviour(rec, tr, ft, WINDOW_FRAMES["gratings"])
             radii.append(pinfo_g.get("eye_radius_px")); offsets.append((pinfo_g.get("eye3d_azimuth_offset_deg"), pinfo_g.get("eye3d_elevation_offset_deg")))
             for k in BEH_KEYS: BEH[k][j] = by_direction(beh[k], labels)
             sync.append(cam["sync_method"])
@@ -1985,7 +2003,7 @@ def export_gratings(mouse, root=None, write=True, behaviour=True, run_id=None, v
                curation_ids=np.array([c["curation_id"] for c in curs]), id_source=np.array(src),
                cellreg_run_id=np.array(run_id), camera_sync_method=np.array(sync),
                label_convention=np.array("orientations = stored label L, motion direction clockwise; tuning angle (90 - L) mod 360; bar orientation (90 - L) mod 180"),
-               response_definition=np.array(f"imaging.Activity.Trace, suite2p_deconvolution (OASIS): stimulus = mean over frames [on+{GRATING_OFFSET}, on+{GRATING_OFFSET}+n), control = [on+{GRATING_OFFSET}-n-1, on+{GRATING_OFFSET}-1), n = off-on+2 of the first trial, on = nearest 2P frame of the logged onset; +{GRATING_OFFSET} frames = screen delay (photodiode)"),
+               response_definition=np.array(f"imaging.Activity.Trace, suite2p_deconvolution (OASIS): stimulus = mean over frames [on+{GRATING_OFFSET}, on+{GRATING_OFFSET}+n), control = [on+{GRATING_OFFSET}-n-1, on+{GRATING_OFFSET}-1), n = {WINDOW_FRAMES['gratings']} frames in every recording, on = nearest 2P frame of the logged onset; +{GRATING_OFFSET} frames = screen delay (photodiode)"),
                **(BEH if behaviour else {}))
     if write:
         d = os.path.join(root or EXPORT_ROOT, f"{mouse}_gratings"); os.makedirs(d, exist_ok=True)
@@ -2158,7 +2176,7 @@ def export_gratings_imgmatched(mouse, root=None, write=True, behaviour=True, ima
     RX = {k: np.full_like(R, np.nan) for k in ("cascade25", "dff0")} if offset is None else {}
     BEH = {k: np.full((S, len(DIRECTIONS), N_REPEATS), np.nan) for k in BEH_KEYS}; sync, radii, offsets = [], [], []
     for j, (rec, cur) in enumerate(zip(gr, gr_curs)):
-        rows = grating_responses(rec, cur, offset)
+        rows = grating_responses(rec, cur, offset, n=None if offset is None else "leon")   # offset given = reproduce Leon
         rows_x = {k: grating_responses(rec, cur, None, k) for k in RX}
         rej = set((dj.U("mask") & (imaging.RoiQC.Rejected & cur)).fetch("mask"))
         labels = grating_labels(cur)
@@ -2173,7 +2191,7 @@ def export_gratings_imgmatched(mouse, root=None, write=True, behaviour=True, ima
         if behaviour:
             ft = frame_times_2p(rec); tr = grating_trials(rec, ft)
             assert np.array_equal(tr.label.to_numpy(), labels), f"{rec['scan_id']}: trial order differs between event.Event and EventSet"
-            beh, cam, pinfo_g = grating_behaviour(rec, tr, ft, int(tr.off_frame[0] - tr.on_frame[0] + 2))
+            beh, cam, pinfo_g = grating_behaviour(rec, tr, ft, WINDOW_FRAMES["gratings"])
             radii.append(pinfo_g.get("eye_radius_px")); offsets.append((pinfo_g.get("eye3d_azimuth_offset_deg"), pinfo_g.get("eye3d_elevation_offset_deg")))
             for k in BEH_KEYS: BEH[k][j] = by_direction(beh[k], labels)
             sync.append(cam["sync_method"])
@@ -2186,7 +2204,7 @@ def export_gratings_imgmatched(mouse, root=None, write=True, behaviour=True, ima
                curation_ids=np.array([c["curation_id"] for c in gr_curs]),
                image_cellreg_run_id=np.array(image_run), joint_cellreg_run_id=np.array(joint), camera_sync_method=np.array(sync),
                label_convention=np.array("orientations = stored label L, motion direction clockwise; tuning angle (90 - L) mod 360; bar orientation (90 - L) mod 180"),
-               response_definition=np.array(f"imaging.Activity.Trace, suite2p_deconvolution (OASIS): stimulus = mean over frames [on+{GRATING_OFFSET}, on+{GRATING_OFFSET}+n), control = [on+{GRATING_OFFSET}-n-1, on+{GRATING_OFFSET}-1), n = off-on+2 of the first trial, on = nearest 2P frame of the logged onset; +{GRATING_OFFSET} frames = screen delay (photodiode)"),
+               response_definition=np.array(f"imaging.Activity.Trace, suite2p_deconvolution (OASIS): stimulus = mean over frames [on+{GRATING_OFFSET}, on+{GRATING_OFFSET}+n), control = [on+{GRATING_OFFSET}-n-1, on+{GRATING_OFFSET}-1), n = {WINDOW_FRAMES['gratings']} frames in every recording, on = nearest 2P frame of the logged onset; +{GRATING_OFFSET} frames = screen delay (photodiode)"),
                neuron_definition=np.array("natural-image global neurons (present and soma in every natural-image recording, image CellReg run); bridged to each grating recording through the joint ImagesAndGratings CellReg run (majority vote over image recordings); NaN where the cell is absent or not soma there"),
                **(BEH if behaviour else {}))
     if write:
