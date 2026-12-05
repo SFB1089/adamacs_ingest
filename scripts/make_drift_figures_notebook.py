@@ -796,12 +796,25 @@ too early (panel a, bottom).
   it would be the predicted shift (121 − unsaved) / 60 s. Normal recordings sit at 0 (both rules agree there; a constant
   −25 ms in all of them). The 4 odd recordings lie on the start-anchor line, 2–54 ms from it, and 0.35–0.72 s away from
   the gate rule.
-- **Pupil after the image (panel c).** The pupil constricts after a bright image with a latency typical for each mouse
-  (about 0.5 s, from that mouse's normal recordings). Timed by the gate rule, the pupil of ROS-1881 scan9FPZHKKB reacts
-  0.27 s **before** the image appears, which is impossible. With the start anchor it reacts after 0.45 s, the
-  mouse's usual latency. All 4 recordings move to within 50 ms of their mouse's typical latency.
-- **Panel d** sums up both tests per recording: the error of the gate rule (grey) and of the start anchor (orange);
+- **Pupil after the image (panels c, d).** Every natural image makes the pupil react twice: it constricts after the
+  image appears and reacts again when the image goes off at 0.5 s. The curve in panel c shows, for each delay after
+  image onset, how reproducibly the pupil changes across repeats of the same image: one peak at ≈ 0.55 s (image on) and
+  one at ≈ 1.0 s (image off). The curve has the same shape in every recording of a mouse, so where it lies in time is a
+  clock check for the face camera: we shift each recording's curve until it matches the mouse's other recordings
+  (correlation of the whole curve, −0.2 to 1.6 s). Normal recordings: shift 0 (68 recordings with a clear curve, robust
+  SD 19 ms). The 4 odd recordings, timed by the gate rule, are shifted by −0.73, −0.55, +0.31 and +0.14 s: the predicted
+  amount with the opposite sign. With the start anchor all 4 are within 18 ms of 0 (panel d). The dashed curve in panel
+  c is ROS-2356 scan9G2HLHF1 timed by the gate rule, 0.13 s late; the orange curve is the same recording with the start
+  anchor, on top of the others.
+- **Panel e** sums up both tests per recording: the error of the gate rule (grey) and of the start anchor (orange);
   shaded: less than one 2P frame (33 ms).
+
+**Why the curve, not its highest point.** The two peaks are almost equally high, so the delay of the highest point
+jumps between ≈ 0.55 s and ≈ 1.0 s from recording to recording without any change in timing. In 12 normal recordings
+(ROS-2356, 2357, 2359; pink in panels c, d) the highest point is the second peak, which looks like a pupil reacting
+after 1 s. Their curves are not shifted (−23 to +16 ms against the mouse's other recordings), and their paw test is
+normal (−49 to −11 ms): their camera timing is right. In 45 recordings of the first 8 mice the pupil curve is too weak
+to match by shape (peak reliability ≈ 0.2); their timing rests on the paw test (−53 to +32 ms, within the normal range).
 
 The body camera has its own frame count (in ROS-1912 scan9FQACAG8 and ROS-2356 scan9G2HLHF1: 97 unsaved, the face
 camera 140 and 129). Each camera is anchored by its own count: the paw test checks the body camera's start anchor, the
@@ -820,23 +833,48 @@ Data: per-recording test results of the v1-drift-audit (`figures_fable/tables/be
 
 code(r"""
 EV = pd.read_csv("data/event_correction/camera_sync_evidence.csv")
-EV["fps"] = 1000 / EV.pulse_dt_ms_median
 EV["odd"] = (EV.unsaved_in_gate - 121).abs() > 5
-EV["pupil_start_s"] = EV.pupil_latency_s + EV.predicted_start_anchor_offset_s      # latency if the face frames are start-anchored
 norm, odd = EV[~EV.odd], EV[EV.odd]
 print(f"normal recordings: {len(norm)} | unsaved {norm.unsaved_in_gate.min()}-{norm.unsaved_in_gate.max()}, median {norm.unsaved_in_gate.median():.0f}")
 pn = norm[norm.A1_informative.astype(bool)]
-print(f"paw - treadmill lag under the gate rule, normal recordings: median {pn.A1_delta_s.median()*1000:.0f} ms, robust SD {1.4826*(pn.A1_delta_s - pn.A1_delta_s.median()).abs().median()*1000:.0f} ms (n = {len(pn)})")
-T = odd.assign(paw_gate_ms=odd.A1_delta_s * 1000, paw_start_ms=(odd.A1_delta_s - odd.predicted_start_anchor_offset_body_s) * 1000,
-               pupil_gate_ms=(odd.pupil_latency_s - odd.pupil_latency_typical_s) * 1000, pupil_start_ms=(odd.pupil_start_s - odd.pupil_latency_typical_s) * 1000)
-print("\nthe 4 recordings: error of each rule (ms; paw: lag to the belt; pupil: latency minus the mouse's typical latency)")
-print(T[["animal", "scan", "unsaved_in_gate", "body_unsaved_in_gate", "paw_gate_ms", "paw_start_ms", "pupil_gate_ms", "pupil_start_ms"]].round(0).to_string(index=False))
+print(f"paw - treadmill lag under the gate rule, normal recordings: median {pn.A1_delta_s.median()*1000:.0f} ms, robust SD {1.4826*(pn.A1_delta_s - pn.A1_delta_s.median()).abs().median()*1000:.0f} ms, range {pn.A1_delta_s.min()*1000:.0f} to {pn.A1_delta_s.max()*1000:.0f} ms (n = {len(pn)})")
+
+# pupil: reliability curve (split-half reliability of the image-locked pupil-size derivative vs delay after image onset), natural images
+PC = pd.read_csv("data/event_correction/pupil_reliability_curves.csv")
+TAU = np.sort(PC.tau_s.unique()); DT = float(np.diff(TAU).mean())
+CURVE = {sc: g.sort_values("tau_s").r.values for sc, g in PC.groupby("scan")}
+WIN = (TAU >= -0.2) & (TAU <= 1.6)
+def curve_lag(x, tmpl, maxlag=1.0):
+    "shift (s) of curve x against template; > 0: x is later. Sub-sample by a parabola through the best 3 points."
+    L = int(round(maxlag / DT)); cc = np.array([np.corrcoef(np.roll(x, -k)[WIN], tmpl[WIN])[0, 1] for k in range(-L, L + 1)]); i = int(np.argmax(cc))
+    d = 0.5 * (cc[i - 1] - cc[i + 1]) / (cc[i - 1] - 2 * cc[i] + cc[i + 1]) if 0 < i < len(cc) - 1 else 0.0
+    return (i - L + d) * DT, cc[i]
+NI = EV[(EV.stim == "NI") & EV.scan.isin(CURVE)].copy(); rows = []
+for a, g in NI.groupby("animal"):
+    ref_ok = g[~g.odd].scan.tolist()
+    for _, r in g.iterrows():
+        tmpl = np.median([CURVE[s] for s in ref_ok if s != r.scan], 0)      # the mouse's other normal recordings
+        lag, cr = curve_lag(CURVE[r.scan], tmpl)
+        rows.append(dict(scan=r.scan, curve_lag_s=lag, curve_r=cr, curve_peak=float(CURVE[r.scan][(TAU > 0.3) & (TAU < 1.2)].max())))
+NI = NI.merge(pd.DataFrame(rows), on="scan")
+NI["matched"] = NI.curve_r >= 0.6                     # a clear curve that matches the mouse's other recordings in shape
+NI["lag_start_s"] = NI.curve_lag_s + NI.predicted_start_anchor_offset_s
+nn = NI[~NI.odd & NI.matched]; weak = NI[~NI.odd & ~NI.matched]; second = NI[~NI.odd & (NI.pupil_latency_s > 0.8)]
+print(f"\npupil curve, normal recordings with a clear curve: {len(nn)} | shift median {nn.curve_lag_s.median()*1000:.0f} ms, robust SD {1.4826*(nn.curve_lag_s - nn.curve_lag_s.median()).abs().median()*1000:.0f} ms, largest |shift| {nn.curve_lag_s.abs().max()*1000:.0f} ms")
+print(f"weak curves (shape match r < 0.6, peak reliability median {weak.curve_peak.median():.2f}): {len(weak)}, mice {sorted(weak.animal.unique())}; their paw test: {weak.A1_delta_s.min()*1000:.0f} to {weak.A1_delta_s.max()*1000:.0f} ms")
+print(f"\nrecordings whose highest point is the second peak (~1 s): {len(second)}")
+print(second[["animal", "scan", "unsaved_in_gate", "pupil_latency_s", "curve_lag_s", "curve_r", "A1_delta_s"]].round(3).to_string(index=False))
+T = odd.merge(NI[["scan", "curve_lag_s", "lag_start_s", "curve_r"]], on="scan")
+T = T.assign(paw_gate_ms=T.A1_delta_s * 1000, paw_start_ms=(T.A1_delta_s - T.predicted_start_anchor_offset_body_s) * 1000,
+             pupil_gate_ms=T.curve_lag_s * 1000, pupil_start_ms=T.lag_start_s * 1000)
+print("\nthe 4 odd recordings: error of each rule (ms)")
+print(T[["animal", "scan", "unsaved_in_gate", "body_unsaved_in_gate", "paw_gate_ms", "paw_start_ms", "pupil_gate_ms", "pupil_start_ms", "curve_r"]].round(2).to_string(index=False))
 """)
 
 code(r"""
 OR, GR = "#D55E00", "#999999"
-fig = plt.figure(figsize=(W2, 0.72 * W2)); gs = fig.add_gridspec(2, 3, height_ratios=[1.0, 1.25], hspace=0.28, wspace=0.45)
-
+fig = plt.figure(figsize=(W2, 1.0 * W2)); gs = fig.add_gridspec(3, 3, height_ratios=[0.85, 1.0, 1.0], hspace=0.5, wspace=0.5)
+row3 = gs[2, :].subgridspec(1, 2, width_ratios=[1.0, 1.55], wspace=0.75)
 # a: schematic, not to scale
 ax = fig.add_subplot(gs[0, :]); panel(ax, "a", x=-0.02, y=1.0); ax.set_xlim(-1.2, 14.6); ax.set_ylim(-0.1, 9.6); ax.axis("off")
 def strip(y0, title, video_end, note_gate, note_start, shift):
@@ -854,41 +892,55 @@ strip(5.6, "normal (230 recordings): N − n ≈ 121", 10.0, "last frame on the 
 strip(0.9, "ROS-1881 scan9FPZHKKB: N − n = 78 (the video runs 43 frames past the gate end)", 10.71, "← every frame 43 pulses (0.72 s) too early", "frames on the right pulses; the last 43\ntake the pulses after the gate end", 0.71)
 
 # b: paw vs treadmill
-ax = fig.add_subplot(gs[1, 0]); panel(ax, "b", x=-0.3)
-d = EV[EV.A1_informative.astype(bool)]; x = d.predicted_start_anchor_offset_body_s; y = d.A1_delta_s
+ax = fig.add_subplot(gs[1, 0]); panel(ax, "b", x=-0.35)
+d = EV[EV.A1_informative.astype(bool)]
 lim = np.array([-0.45, 0.85]); ax.plot(lim, lim, color=OR, lw=0.8); ax.axhline(0, color=GR, lw=0.8)
 ax.text(0.62, 0.70, "start anchor\nright", color=OR, fontsize=5, ha="right"); ax.text(0.84, 0.03, "gate rule right", color=GR, fontsize=5, ha="right", va="bottom")
 dn = d[~d.odd]; ax.scatter(dn.predicted_start_anchor_offset_body_s, dn.A1_delta_s, s=4, color="0.35", lw=0, label=f"normal ({len(dn)})")
 do = d[d.odd]; ax.errorbar(do.predicted_start_anchor_offset_body_s, do.A1_delta_s, yerr=[do.A1_delta_s - do.A1_lo_s, do.A1_hi_s - do.A1_delta_s], fmt="o", ms=3, color=OR, lw=0.6, label="the 4 odd recordings")
 ax.set_xlim(lim); ax.set_ylim(lim); ax.set_aspect("equal")
-ax.set_xlabel("shift predicted by the start anchor (s)\n(121 − unsaved) / 60"); ax.set_ylabel("paw-to-belt lag, gate-rule timing (s)")
+ax.set_xlabel("shift predicted by the start anchor (s)\n(121 − unsaved) / 60"); ax.set_ylabel("paw-to-belt lag,\ngate-rule timing (s)")
 ax.legend(frameon=False, fontsize=5, loc="upper left"); ax.set_title("body camera: paws vs treadmill", loc="left", fontsize=6)
 
-# c: pupil latency
-ax = fig.add_subplot(gs[1, 1]); panel(ax, "c", x=-0.3)
-pn = EV[EV.pupil_informative.astype(bool) & ~EV.odd & (EV.stim == "NI")]
-ax.axhspan(-0.5, 0, color="0.92", lw=0); ax.text(0.0, -0.25, "pupil reacts before\nthe image: impossible", fontsize=5, ha="center", va="center")
-ax.scatter(np.random.default_rng(0).uniform(-0.25, 0.25, len(pn)), pn.pupil_latency_s, s=4, color="0.35", lw=0)
-for k, (_, r) in enumerate(odd.iterrows()):
-    xx = 1 + k * 0.33
-    ax.annotate("", xy=(xx, r.pupil_start_s), xytext=(xx, r.pupil_latency_s), arrowprops=dict(arrowstyle="->", lw=0.6, color="k"))
-    ax.plot(xx, r.pupil_latency_s, "o", ms=3, color=GR); ax.plot(xx, r.pupil_start_s, "o", ms=3, color=OR)
-    ax.plot([xx - 0.12, xx + 0.12], [r.pupil_latency_typical_s] * 2, color="k", lw=0.8)
-    ax.text(xx, -0.48, f"{r.animal[4:]}\n{r.scan[-4:]}", fontsize=4, ha="center", va="bottom")
-ax.set_xticks([0, 1.5]); ax.set_xticklabels([f"normal\n({len(pn)})", "the 4 odd\nrecordings"]); ax.set_xlim(-0.6, 2.3); ax.set_ylim(-0.5, 1.05)
-ax.set_ylabel("pupil latency after image onset (s)"); ax.set_title("face camera: pupil light response", loc="left", fontsize=6)
-ax.text(-0.55, 0.33, "grey: gate rule\norange: start anchor\n— typical for the mouse", fontsize=4.5, ha="left", va="top")
+# c: pupil reliability curves of one mouse: two peaks, the odd recording shifted
+ax = fig.add_subplot(gs[1, 1:]); panel(ax, "c", x=-0.1)
+m = "ROS-2356"; g = NI[NI.animal == m]
+for _, r in g[~g.odd].iterrows():
+    hi = r.pupil_latency_s > 0.8
+    ax.plot(TAU, CURVE[r.scan], color=COL["pupil"] if hi else "0.75", lw=0.7 if hi else 0.5, zorder=2 if hi else 1)
+r = g[g.odd].iloc[0]
+ax.plot(TAU, CURVE[r.scan], color=GR, lw=1.0, ls="--", zorder=3)
+ax.plot(TAU + r.predicted_start_anchor_offset_s, CURVE[r.scan], color=OR, lw=1.0, zorder=4)
+ax.axvspan(0, 0.5, color=COL["stim"], alpha=0.25, lw=0); ax.text(0.25, 0.93, "image on", fontsize=5, ha="center")
+ax.annotate("constriction\nafter image on", xy=(0.55, 0.80), xytext=(-0.45, 0.62), fontsize=5, arrowprops=dict(arrowstyle="-", lw=0.4))
+ax.annotate("response to\nimage off", xy=(1.0, 0.80), xytext=(1.35, 0.62), fontsize=5, arrowprops=dict(arrowstyle="-", lw=0.4))
+ax.set_xlim(-0.5, 2.0); ax.set_ylim(-0.2, 1.0); ax.set_xlabel("delay after image onset (s)"); ax.set_ylabel("pupil reliability across repeats")
+ax.set_title(f"face camera, {m}: pupil response curve, same shape in every recording", loc="left", fontsize=6)
+ax.text(1.98, 0.97, f"grey: normal recordings\npink: highest point on the 2nd peak\n--: {r.scan} ({int(r.unsaved_in_gate)} unsaved), gate rule\norange: same, start anchor", fontsize=4.5, ha="right", va="top")
 
-# d: error of each rule
-ax = fig.add_subplot(gs[1, 2]); panel(ax, "d", x=-0.45)
-labs = [f"{r.animal}\n{r.scan}" for _, r in odd.iterrows()]; yy = np.arange(len(odd))
-for off, gcol, scol, mk, name in ((-0.15, "paw_gate_ms", "paw_start_ms", "s", "paws"), (0.15, "pupil_gate_ms", "pupil_start_ms", "o", "pupil")):
+# d: shift of each pupil curve against the mouse's other recordings
+ax = fig.add_subplot(row3[0]); panel(ax, "d", x=-0.3)
+ax.axhspan(-1 / 30, 1 / 30, color="0.93", lw=0)
+x0 = np.random.default_rng(0).uniform(-0.25, 0.25, len(nn))
+ax.scatter(x0, nn.curve_lag_s, s=5, c=np.where(nn.pupil_latency_s > 0.8, COL["pupil"], "0.35"), lw=0)
+for k, (_, r) in enumerate(T.iterrows()):
+    xx = 0.95 + k * 0.42
+    ax.annotate("", xy=(xx, r.lag_start_s), xytext=(xx, r.curve_lag_s), arrowprops=dict(arrowstyle="->", lw=0.6, color="k"))
+    ax.plot(xx, r.curve_lag_s, "o", ms=3, color=GR); ax.plot(xx, r.lag_start_s, "o", ms=3, color=OR)
+    ax.text(xx, -0.98, f"{r.animal[4:]}\n{r.scan[-4:]}", fontsize=4, ha="center", va="bottom")
+ax.set_xticks([0, 1.58]); ax.set_xticklabels([f"normal\n({len(nn)})", "the 4 odd"]); ax.set_xlim(-0.5, 2.4); ax.set_ylim(-1.0, 0.6)
+ax.set_ylabel("shift of the pupil curve (s)"); ax.set_title("pupil curve vs the mouse's others", loc="left", fontsize=6)
+
+# e: error of each rule
+ax = fig.add_subplot(row3[1]); panel(ax, "e", x=-0.3)
+labs = [f"{r.animal}\n{r.scan}" for _, r in T.iterrows()]; yy = np.arange(len(T))
+for off, gcol, scol, mk in ((-0.15, "paw_gate_ms", "paw_start_ms", "s"), (0.15, "pupil_gate_ms", "pupil_start_ms", "o")):
     g_, s_ = np.abs(T[gcol].values) / 1000, np.abs(T[scol].values) / 1000
-    for i in range(len(odd)): ax.plot([s_[i], g_[i]], [yy[i] + off] * 2, color="0.8", lw=0.8, zorder=0)
-    ax.scatter(g_, yy + off, marker=mk, s=10, color=GR, lw=0); ax.scatter(s_, yy + off, marker=mk, s=10, color=OR, lw=0, label=name)
-ax.set_yticks(yy); ax.set_yticklabels(labs, fontsize=4.8); ax.invert_yaxis(); ax.set_xlim(-0.02, 0.8)
+    for i in range(len(T)): ax.plot([s_[i], g_[i]], [yy[i] + off] * 2, color="0.8", lw=0.8, zorder=0)
+    ax.scatter(g_, yy + off, marker=mk, s=10, color=GR, lw=0); ax.scatter(s_, yy + off, marker=mk, s=10, color=OR, lw=0)
+ax.set_yticks(yy); ax.set_yticklabels(labs, fontsize=5); ax.invert_yaxis(); ax.set_xlim(-0.02, 0.8)
 ax.axvspan(0, 1 / 30, color="0.93", lw=0, zorder=-1)
-ax.set_xlabel("timing error (s)"); ax.set_title("error of each rule (■ paws, ● pupil)", loc="left", fontsize=6)
+ax.set_xlabel("timing error (s)"); ax.set_title("error of each rule (■ paws, ● pupil curve; grey: gate rule, orange: start anchor)", loc="left", fontsize=6)
 save(fig, "fig11_start_anchor"); plt.show()
 """)
 
