@@ -480,7 +480,7 @@ class EventSet(dj.Computed):
 class ScreenTiming(dj.Imported):
     definition = """
     # When the stimulus was physically on screen: photodiode flips in the scan's aux .h5 (diode from Nov 2025 on).
-    # Algorithm of the v1-drift-audit (notebook 04), adamacs.responsiveness.photodiode.
+    # adamacs.responsiveness.photodiode.screen_times_robust (since 2026-12-05; before: screen_times, the v1-drift-audit's).
     -> EventSet
     ---
     has_diode               : bool                # the aux file has a 'Photodiode' channel
@@ -510,7 +510,9 @@ class ScreenTiming(dj.Imported):
         q = EventSet.Onset & key
         ok, t0 = q.fetch("KEY", "event_start_time", order_by="onset_idx")
         t0 = _np.asarray(t0, float)
-        res = _photodiode.screen_times(files[0], t0) if len(files) else {"has_diode": False}
+        # robust detector (2026-12-05): screen_times misreads the bipolar traces of ROS-2356/57/59 (~7 % of onsets 30-65 ms
+        # early); rows made before 2026-12-05 used screen_times
+        res = _photodiode.screen_times_robust(files[0], t0) if len(files) else {"has_diode": False}
         if not res["has_diode"] or not t0.size:
             self.insert1({**key, "has_diode": bool(res["has_diode"]), "n_detected": 0,
                           "aux_file": str(files[0]) if len(files) else ""})
@@ -601,7 +603,60 @@ _READOUTS = {
     19: ("v1-drift-audit ZETA window, any paradigm (t73/t140): [onset, onset + the event set's median onset-to-onset interval); "
          "DataJoint event time; raw mean, no baseline (Zeta on it reproduces the audit's ZETA; 17 / 18 fix the interval of one protocol)",
          "event", "s", "onset", 0.0, "onset", 0.0, "median_ioi", None, None, None, None, "explicit", "mean", 0.0, "none", "ttest"),
+    # ---- window rules of 2026-12-05 (docs/WINDOW_RULES.md) -------------------------------------------------------------
+    # All windows cover the same PHYSICAL period: the stimulus on screen = logged onset + 3 2P frames (photodiode, 83-120 ms
+    # per mouse and stimulus). OASIS / dF/F0 [on+3, on+3+n); CASCADE 25 ms shifted by its lead over OASIS, measured by
+    # cross-correlating the two traces (no stimulus or response used): GCaMP8s 2 frames -> [on+1, on+1+n), GCaMP6s 3 ->
+    # [on, on+n). n = off - on + 2 of the first trial. Grating baseline (test only): the same physical window for every trace,
+    # [on-57, on-7) = 60 to 10 frames before the screen onset (as read-out 16 relative to the screen). Images: no baseline
+    # (OASIS / dF/F0 keep read-out 3, which is already [on+3, on+3+n)).
+    20: ("window rules 2026-12-05, gratings, OASIS and dF/F0: frames [on + 3, on + 3 + n), n = off - on + 2 of the first trial "
+         "(+3 = screen delay, photodiode); baseline (test only) [on - 57, on - 7) = 60-10 frames before the screen onset; "
+         "DataJoint event time; raw mean; t-test",
+         "event", "frames", "onset", 3, "offset", 5, "first_onset", "onset", -57, "onset", -7, "explicit",
+         "mean", 0.0, "none", "ttest"),
+    21: ("window rules 2026-12-05, gratings, CASCADE 25 ms, GCaMP8s: frames [on + 1, on + 1 + n) (OASIS window minus CASCADE's "
+         "2-frame lead); baseline (test only) [on - 57, on - 7); DataJoint event time; raw mean; t-test",
+         "event", "frames", "onset", 1, "offset", 3, "first_onset", "onset", -57, "onset", -7, "explicit",
+         "mean", 0.0, "none", "ttest"),
+    22: ("window rules 2026-12-05, gratings, CASCADE 25 ms, GCaMP6s: frames [on, on + n) (OASIS window minus CASCADE's "
+         "3-frame lead); baseline (test only) [on - 57, on - 7); DataJoint event time; raw mean; t-test",
+         "event", "frames", "onset", 0, "offset", 2, "first_onset", "onset", -57, "onset", -7, "explicit",
+         "mean", 0.0, "none", "ttest"),
+    23: ("window rules 2026-12-05, natural images, CASCADE 25 ms, GCaMP8s: frames [on + 1, on + 1 + n), n = off - on + 2 of "
+         "the first trial (OASIS window [on + 3, on + 3 + n) minus CASCADE's 2-frame lead); DataJoint event time; raw mean, "
+         "no baseline",
+         "event", "frames", "onset", 1, "offset", 3, "first_onset", None, None, None, None, "explicit",
+         "mean", 0.0, "none", "ttest"),
+    24: ("window rules 2026-12-05, natural images, CASCADE 25 ms, GCaMP6s: frames [on, on + n) (OASIS window minus "
+         "CASCADE's 3-frame lead); DataJoint event time; raw mean, no baseline",
+         "event", "frames", "onset", 0, "offset", 2, "first_onset", None, None, None, None, "explicit",
+         "mean", 0.0, "none", "ttest"),
 }
+
+# Standard read-out per paradigm x trace x indicator under the window rules of 2026-12-05 (docs/WINDOW_RULES.md).
+CASCADE_LEAD_FRAMES = {"GCaMP8s": 2, "GCaMP6s": 3}      # CASCADE 25 ms earlier than OASIS (trace cross-correlation)
+STANDARD_READOUT = {
+    ("gratings", "oasis"): 20, ("gratings", "dff0_r2"): 20,
+    ("gratings", "cascade25", "GCaMP8s"): 21, ("gratings", "cascade25", "GCaMP6s"): 22,
+    ("nat_images_repeated", "oasis"): 3, ("nat_images_repeated", "dff0_r2"): 3,
+    ("nat_images_repeated", "cascade25", "GCaMP8s"): 23, ("nat_images_repeated", "cascade25", "GCaMP6s"): 24,
+}
+
+
+def indicator_of(line_name: str) -> str:
+    """'GCaMP8s' / 'GCaMP6s' from subject.Line.line_name; ValueError for any other indicator (no measured CASCADE lead)."""
+    for k in CASCADE_LEAD_FRAMES:
+        if k in (line_name or ""):
+            return k
+    raise ValueError(f"no window rule for line {line_name!r}: CASCADE lead not measured for this indicator")
+
+
+def standard_readout(event_selector: str, trace_source: str, line_name: str = None) -> int:
+    """The standard read-out (window rules 2026-12-05) for a paradigm, trace source and, for CASCADE, the indicator."""
+    if trace_source == "cascade25":
+        return STANDARD_READOUT[(event_selector, trace_source, indicator_of(line_name))]
+    return STANDARD_READOUT[(event_selector, trace_source)]
 
 
 @schema
@@ -1310,6 +1365,42 @@ _STANDARD_RULES = [   # the four standard rules (v7 pilot); '<rule>_pos' = the s
      "mask_type": "soma", "max_zeta_p": 0.05, "min_oracle_r": 0.08,
      "rule_note": "natural images (repeated set): ZETA 1 on read-out 3's epoch p < 0.05; oracle on read-out 3 >= 0.08; soma"},
 ]
+# Standard rules under the window rules of 2026-12-05 (docs/WINDOW_RULES.md): the same thresholds as the v7 rules (the
+# oracle nulls depend on conditions x repeats, not on the window start), on the new read-outs; CASCADE per indicator.
+# Pick with standard_rule(); the four rules above remain for results made before 2026-12-05.
+_STANDARD_RULES_V2 = [
+    {"cell_rule": "gratings_oasis_w2", "trace_source": "oasis", "readout_idx": 20, "zeta_idx": None,
+     "mask_type": "soma", "max_resp_p": 0.05, "min_oracle_r": 0.18,
+     "rule_note": "gratings, window rules 2026-12-05: read-out 20 [on+3, on+3+n) t-test p < 0.05 (two-sided); oracle >= 0.18; soma"},
+    {"cell_rule": "gratings_cascade25_gc8_w2", "trace_source": "cascade25", "readout_idx": 21, "zeta_idx": None,
+     "mask_type": "soma", "max_trace_value": 50.0, "max_resp_p": 0.05, "min_oracle_r": 0.18,
+     "rule_note": "gratings, GCaMP8s, window rules 2026-12-05: read-out 21 [on+1, on+1+n) t-test p < 0.05; oracle >= 0.18; soma"},
+    {"cell_rule": "gratings_cascade25_gc6_w2", "trace_source": "cascade25", "readout_idx": 22, "zeta_idx": None,
+     "mask_type": "soma", "max_trace_value": 50.0, "max_resp_p": 0.05, "min_oracle_r": 0.18,
+     "rule_note": "gratings, GCaMP6s, window rules 2026-12-05: read-out 22 [on, on+n) t-test p < 0.05; oracle >= 0.18; soma"},
+    {"cell_rule": "images_cascade25_gc8_w2", "trace_source": "cascade25", "readout_idx": 23, "zeta_idx": 1,
+     "mask_type": "soma", "max_trace_value": 50.0, "max_zeta_p": 0.05, "min_oracle_r": 0.08,
+     "rule_note": "natural images, GCaMP8s, window rules 2026-12-05: ZETA 1 on read-out 23 p < 0.05; oracle >= 0.08; soma"},
+    {"cell_rule": "images_cascade25_gc6_w2", "trace_source": "cascade25", "readout_idx": 24, "zeta_idx": 1,
+     "mask_type": "soma", "max_trace_value": 50.0, "max_zeta_p": 0.05, "min_oracle_r": 0.08,
+     "rule_note": "natural images, GCaMP6s, window rules 2026-12-05: ZETA 1 on read-out 24 p < 0.05; oracle >= 0.08; soma"},
+]
+_STANDARD_RULES_V2 += [{**r, "cell_rule": r["cell_rule"] + "_pos", "direction": "positive",
+                        "rule_note": (r["rule_note"].replace(" (two-sided)", "") + "; activated only")[:255]}
+                       for r in _STANDARD_RULES_V2]
+STANDARD_RULE = {("gratings", "oasis"): "gratings_oasis_w2", ("gratings", "cascade25", "GCaMP8s"): "gratings_cascade25_gc8_w2",
+                 ("gratings", "cascade25", "GCaMP6s"): "gratings_cascade25_gc6_w2", ("nat_images_repeated", "oasis"): "images_oasis",
+                 ("nat_images_repeated", "cascade25", "GCaMP8s"): "images_cascade25_gc8_w2",
+                 ("nat_images_repeated", "cascade25", "GCaMP6s"): "images_cascade25_gc6_w2"}
+
+
+def standard_rule(event_selector: str, trace_source: str, line_name: str = None, positive: bool = False) -> str:
+    """The standard CellRule (window rules 2026-12-05) for a paradigm, trace source and, for CASCADE, the indicator.
+    Natural images with OASIS keep 'images_oasis' (read-out 3 already is [on+3, on+3+n))."""
+    key = (event_selector, trace_source, indicator_of(line_name)) if trace_source == "cascade25" else (event_selector, trace_source)
+    return STANDARD_RULE[key] + ("_pos" if positive else "")
+
+
 _POSITIVE = [{**r, "cell_rule": r["cell_rule"] + "_pos", "direction": "positive",
               "rule_note": (r["rule_note"].replace(" (two-sided: includes suppression)", "") + "; activated only")[:255]}
              for r in _STANDARD_RULES]
@@ -1348,7 +1439,7 @@ class CellRule(dj.Lookup):
     # repeats: re-derive it for a protocol other than 8 directions x ~20 repeats or 100 images x 10 repeats.
     # max_trace_value 50 = the v1-drift-audit CASCADE cut. Rules are named after the event selector they belong to.
     # (v8: the v6 rule 'zeta05_dff0' had no read-out; ZETA is now computed per read-out epoch, so it is not carried over)
-    contents = [{**_RULE_DEFAULTS, **r} for r in _STANDARD_RULES + _POSITIVE]
+    contents = [{**_RULE_DEFAULTS, **r} for r in _STANDARD_RULES + _POSITIVE + _STANDARD_RULES_V2]
 
 
 def _flags(r, *crit):

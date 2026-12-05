@@ -24,13 +24,31 @@ value (Leon's binning).
 | export | responses | behaviour, pupil, eye | offset |
 |---|---|---|---|
 | natural images | `[on+3, on+3+n)` | `[on+3, on+3+n)`, the same window | **+3 2P frames** for the screen delay (`RESPONSE_OFFSET = BEHAVIOR_OFFSET = 3`) |
-| gratings | OASIS, read-out 2, `[on, on+n)` | `[on, on+n)` | **none** (Leon's `get_t_activity`, offset 0) |
+| gratings | OASIS `[on+3, on+3+n)`, computed from `imaging.Activity.Trace` | `[on+3, on+3+n)`, the same window | **+3 2P frames** (`GRATING_OFFSET = 3`; changed 2026-12-05, Leon: 0) |
 
-**Open:** the +3 applies to natural images but not to gratings. A photodiode records the screen in 56 of the 234
-export recordings, all natural images, in 6 mice: ROS-2209, ROS-2210, ROS-2328, ROS-2356, ROS-2357 and ROS-2359. There the
-median delay from logged to physical onset is 88–116 ms per mouse (2.6–3.5 2P frames), which supports the +3. For the
-other 5 mice it is assumed, and no grating recording has a photodiode. The question to Leon is whether gratings should
-get the +3 too. Per-recording numbers: notebook 27.
+**Screen delay, measured with the photodiode only** (never chosen by responses or model fits). The photodiode trace is
+in the raw WaveSurfer aux `.h5`; since 2026-12-05 it is stored as `aux_photodiode` events (robust detector
+`photodiode.screen_times_robust`, `scripts/stage_photodiode_events.py`) for 163 (recording, stimulus) pairs in 7 mice:
+natural images, gratings and RF checkerboard. Median delay from logged to physical onset per mouse (IQR 13–24 ms):
+
+| mice | gratings | natural images | RF checkerboard |
+|---|---|---|---|
+| ROS-2209, 2210 | 104 ms | 90 ms | 102–109 ms |
+| ROS-2328 | 105 ms | 120 ms | 110 ms |
+| ROS-2356, 2357, 2359 | 83 ms | 119 ms | 87 ms |
+
+All within half a 2P frame of +3 (100 ms). Gratings and images share the display pipeline (Tobias, 2026-12-05), so
+both get +3; for the other 5 mice the delay is assumed equal. `responsiveness.ScreenTiming` (older detector) misreads
+the traces of ROS-2356/57/59 (its "~60 ms" for their gratings is wrong).
+
+**Response traces.** OASIS and dF/F0 `[on+3, on+3+n)`; CASCADE 25 ms `[on+1, on+1+n)` (GCaMP8s) or `[on, on+n)`
+(GCaMP6s: ROS-1841, 1907, 1912), i.e. the OASIS window minus CASCADE's lead over OASIS measured by trace
+cross-correlation (2 / 3 frames in all 22 recordings tested). The oracle of these windows was checked afterwards only
+(`scripts/cascade_window_oracle.py`): within 0.002 of the best start, and above the audit's `[on−1, on+15)` in 65 of 75
+GCaMP8s recordings.
+
+With offset 0 the grating responses reproduce Leon's read-out 2 (`roselab_responsiveness`, `get_t_activity`) and his
+MG files to float32 precision.
 
 ## 3. How Leon's values differ
 
