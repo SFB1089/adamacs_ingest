@@ -24,6 +24,15 @@ All notebooks below are ingest-facing examples. Run them only against a database
 | `notebooks/17_cell_registration_ingest.ipynb` | Cell registration (CellReg): MATLAB run on the server, run registration, population, and querying | `cell_registration` schema; `imaging.Segmentation.Mask`, `imaging.Activity.Trace` |
 | `notebooks/20_routine_quick_job_cleanup_template.ipynb` | Routine job cleanup triage template (derived from original notebook 20) | `schema.jobs`, `imaging/model/denoising` task triage |
 | `notebooks/21_schema_dependency_diagrams.ipynb` | Render and export `dj.Diagram` dependency maps schema-by-schema | All core schemas with parent-key context |
+| `notebooks/22_facemap_tour.ipynb` | FaceMap runs, segments, camera frame times | `facemap` schema |
+| `notebooks/23_drift_export_from_datajoint.ipynb` | Drift dataset export from the database (natural images, gratings; OASIS, CASCADE 25 ms, dF/F0), checks against Leon's files | `imaging`, `event`, `facemap`, `pupil_tracking`, `cell_registration`, `responsiveness` |
+| `notebooks/24_drift_example_figures.ipynb` | The drift dataset in figures: every timing decision on real data, one mouse (24 grating directions) and across days, dataset overview | as notebook 23, `event_correction` |
+| `notebooks/25_drift_timing_leon_vs_corrected.ipynb` | Timing of every behaviour channel, Leon's export vs the corrected export; event plots; per-recording check; verdict | as notebook 23, `event_correction` |
+| `notebooks/26_drift_models_behaviour_leon_vs_db.ipynb` | drift-models SR/DR trained on Leon's vs database behaviour | export trees (BUGPU) |
+| `notebooks/27_drift_export_timing_summary.ipynb` | Every time source, correction and window of the drift export, per recording | as notebook 23 |
+
+Drift dataset references: `docs/DATASET_FREEZE.md` (final state), `docs/WINDOW_RULES.md` (windows), `docs/EVENT_CORRECTION.md`,
+`docs/DRIFT_EXPORT_TIMING.md`.
 
 Script exports generated from notebooks:
 - `notebooks/py_scripts/*.py`
