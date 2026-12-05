@@ -30,7 +30,7 @@ md(r"""
 **Question.** The database export (notebook 23) corrects several behaviour channels: the camera clock, the pupil fit,
 the glint, the running filter and FaceMap timing. Does that change how well the drift models predict the neurons?
 
-**Answer in short.** See section 7. The rest of the notebook shows how it was measured.
+**Answer in short.** See section 8. The rest of the notebook shows how it was measured.
 
 **What was compared.** The two models of the Sinz lab's restimulation experiment
 (`sinzlab/drift-models`, `RESTIM_MODEL.md`):
@@ -106,12 +106,13 @@ scores = pd.read_csv(f"{D}/neuron_scores.csv.gz")
 meta = json.load(open(f"{D}/fits.json"))
 scores["gain"] = scores["corr"] - scores["corr_fixed"]
 ses = (scores.groupby(["mouse", "arm", "behaviour", "seed", "session"])[["corr", "corr_avg", "gain"]].mean().reset_index())
+scores_all = scores.copy()                                   # all fits, including the slope test (section 7)
 scores = scores[scores.behaviour.isin(["leon", "ours"])]   # Leon's own fit is used only in section 6
 
 mpl.rcParams.update({"font.size": 7, "axes.titlesize": 7, "axes.labelsize": 7, "xtick.labelsize": 6, "ytick.labelsize": 6,
                      "legend.fontsize": 6, "legend.frameon": False, "axes.spines.top": False, "axes.spines.right": False,
                      "axes.linewidth": 0.5, "lines.linewidth": 0.8, "figure.dpi": 150})
-COL = {"leon": "#D55E00", "ours": "#0072B2", "SR": "#009E73", "DR": "#CC79A7"}   # Okabe-Ito
+COL = {"leon": "#D55E00", "ours": "#0072B2", "slope": "#E69F00", "SR": "#009E73", "DR": "#CC79A7"}   # Okabe-Ito
 MICE = sorted(scores["mouse"].unique())
 
 pd.DataFrame(meta["fits"]).set_index(["mouse", "arm", "behaviour", "seed"])[["best_epoch", "checkpoint"]]
@@ -216,19 +217,20 @@ For every mouse and model the table gives:
 """)
 
 code(r"""
-def contrast(metric):
+def contrast(metric, a="leon", b="ours", df=None):
     rows = []
-    for (m, arm), g in scores.groupby(["mouse", "arm"]):
+    df = scores if df is None else df[df.behaviour.isin([a, b])]
+    for (m, arm), g in df.groupby(["mouse", "arm"]):
         per = g.pivot_table(index=["seed", "session", "global_id"], columns="behaviour", values=metric)
-        dn = (per["ours"] - per["leon"]).groupby("global_id").mean()
-        ds = (per["ours"] - per["leon"]).groupby(["seed", "session"]).mean()
+        dn = (per[b] - per[a]).groupby("global_id").mean()
+        ds = (per[b] - per[a]).groupby(["seed", "session"]).mean()
         sm = g.groupby(["behaviour", "seed", "session"])[metric].mean().unstack("seed")
         noise = (sm[42] - sm[0]).abs().mean()
-        rows.append(dict(mouse=m, model=arm, leon=per["leon"].mean(), ours=per["ours"].mean(), delta=dn.mean(),
+        rows.append(dict(mouse=m, model=arm, **{a: per[a].mean(), b: per[b].mean()}, delta=dn.mean(),
                          sessions_better=f"{(ds > 0).sum()}/{len(ds)}", wilcoxon_p=stats.wilcoxon(dn).pvalue,
                          seed_noise=noise, n_neurons=len(dn)))
     t = pd.DataFrame(rows).set_index(["mouse", "model"])
-    return t.style.format({"leon": "{:.4f}", "ours": "{:.4f}", "delta": "{:+.4f}", "wilcoxon_p": "{:.1e}", "seed_noise": "{:.4f}"})
+    return t.style.format({a: "{:.4f}", b: "{:.4f}", "delta": "{:+.4f}", "wilcoxon_p": "{:.1e}", "seed_noise": "{:.4f}"})
 contrast("corr")
 """)
 
@@ -296,7 +298,78 @@ for seed, v in refit.items():
 """)
 
 md(r"""
-## 7. Verdict
+## 7. Pupil-size change as a slope
+
+**Why test this.** Column 2, *pupil-size change*, is the mean of the frame-to-frame differences of pupil size over the
+trial window. That mean equals (last frame − first frame) / n, so it is set by the two frames at the window ends and
+carries their noise. This explains why Leon's and our values agree poorly (section 2) even where pupil size agrees.
+The Sensorium benchmark defines the column the same way (a central difference averaged over the window), so it has
+the same weakness.
+
+**The test.** A third tree, *slope*, is the "ours" tree with column 2 replaced by the slope of a straight line fitted
+through every camera frame of the window (`scripts/drift_models_behaviour/pupil_slope.py`, `build_slope_tree.py`).
+Nothing else changes: the column keeps its centring and its spread. The same 12 SR/DR fits (3 mice × 2 models × 2 seeds)
+were trained and scored on it.
+
+First, how the three versions of the column relate, per session (r over trials):
+""")
+
+code(r"""
+sv = pd.read_csv(f"{D}/slope_vs_leon.csv")
+print(sv.groupby("mouse")[["r_leon_twoend", "r_leon_slope", "r_twoend_slope"]].median().round(2).to_string())
+fig, axs = plt.subplots(1, 2, figsize=(5.6, 2.2))
+for m in MICE:
+    d = sv[sv.mouse == m]
+    axs[0].scatter(d.r_leon_twoend, d.r_leon_slope, s=8, label=m)
+    axs[1].plot(d.session, d.r_twoend_slope, marker="o", ms=2, label=m)
+axs[0].plot([0, 1], [0, 1], color="0.6", lw=0.5); axs[0].set_xlabel("r (Leon, two-end)"); axs[0].set_ylabel("r (Leon, slope)")
+axs[0].set_title("agreement with Leon's column", loc="left"); axs[0].legend()
+axs[1].set_xlabel("session"); axs[1].set_ylabel("r (two-end, slope)"); axs[1].set_ylim(0, 1); axs[1].set_title("two-end vs slope", loc="left")
+plt.tight_layout(); plt.show()
+""")
+
+md(r"""
+**Prediction with the slope.** Δ = slope tree − "ours" tree (two-end value); everything else as in section 4.
+""")
+
+code(r"""
+contrast("corr", "ours", "slope", scores_all)
+""")
+
+code(r"""
+contrast("gain", "ours", "slope", scores_all)
+""")
+
+code(r"""
+contrast("corr", "leon", "slope", scores_all)
+""")
+
+md(r"""
+**Reading the slope test.**
+
+| mouse | single-trial Δ (slope − two-end) SR / DR | behaviour gain Δ SR / DR | correlation to average Δ SR / DR |
+|---|---|---|---|
+| ROS-1881 | **+0.009** (22/22) / −0.001 (5/22) | +0.001 / −0.002 | **+0.015** / −0.001 |
+| ROS-2356 | **+0.005** (21/22) / +0.000 (11/22) | −0.001 / +0.000 | **+0.007** / +0.000 |
+| ROS-2357 | −0.002 / −0.001 (within seed noise) | −0.000 / +0.001 | −0.002 / −0.001 |
+
+- **The column carries no more usable information as a slope.** The behaviour gain (trial behaviour vs session mean)
+  is unchanged in every mouse and model (|Δ| ≤ 0.002, about seed noise). If the slope were a better measurement, the
+  gain is where it would show.
+- **SR improves in ROS-1881 and ROS-2356, but through the stimulus part.** The correlation to average rises as much as
+  the single-trial correlation, and DR does not change. So the SR gain is a different training outcome with an
+  otherwise identical input, not a better pupil signal; both seeds agree, so it is not one unlucky run.
+- **Agreement with Leon does not improve** (first table): the poor match of column 2 with Leon's is not mainly the
+  end-point noise of our value. His column, from his fit and window, has its own noise.
+- **Consequence for the drift reading.** With the slope, ROS-1881 SR reaches DR (DR − SR ≈ −0.002), so the ROS-1881 DR
+  advantage seen with the two-end value (+0.008) is not robust to this one column. Drift conclusions in single mice
+  should not rest on DR − SR differences of this size.
+- **Recommendation:** keep the export's definition (it matches Leon's and the Sensorium benchmark), and do not switch
+  to the slope for model inputs.
+""")
+
+md(r"""
+## 8. Verdict
 
 **The database behaviour predicts at least as well as Leon's, and clearly better where the two differ most.**
 
@@ -313,8 +386,11 @@ md(r"""
   the prediction itself does not change.
 - **Drift conclusion.** DR gains over SR with both behaviours in ROS-2356 and ROS-2357 (+0.014 to +0.020). In
   ROS-1881 the DR advantage appears only with our behaviour (+0.008, 18/22 sessions vs −0.001, 9/22 with Leon's).
-  Behaviour inputs can therefore change the SR-vs-DR reading in single mice; any drift statement per mouse should use
-  the database behaviour and be checked across seeds.
+  Behaviour inputs can therefore change the SR-vs-DR reading in single mice. Replacing only the pupil-size change
+  by its slope (section 7) removes that ROS-1881 DR advantage again, so differences of this size are not a robust
+  drift signal in one mouse.
+- **Pupil-size change as a slope** (section 7) adds no behavioural information (behaviour gain unchanged); keep the
+  export's definition.
 - **The comparison is fair.** Our refit on Leon's tree reproduces his own saved SR model within 0.003–0.007
   (section 6), i.e. within seed noise; the trees differ only in behaviour, pupil centre and their statistics.
 

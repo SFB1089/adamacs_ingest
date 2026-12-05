@@ -21,3 +21,13 @@ Run order (2026-12-03). Hosts: TATCHU3 for the database export, BUGPU for everyt
    `corr_fixed` replaces every trial's behaviour by the session mean. drift-models' `FixedBehavior` only does that
    when no behaviour is passed, and the scorer always passes it, so the script overrides the wrapper's forward;
    without that, `corr_fixed` equals `corr` and the behaviour gain is zero everywhere.
+
+## Pupil-size change as a slope (notebook 26, section 7)
+
+1. `pupil_slope.py OUT.npz MOUSE...` (TATCHU3, env datajoint, run from `notebooks/`): per trial, the slope of a line
+   through every camera frame of the behaviour window, next to the exported two-end value.
+2. `build_slope_tree.py SLOPES.npz OURS_PC OURS_SPLIT DST MOUSE...` (BUGPU): tree `ours_slope` = `ours_pc` with column 2
+   replaced, centring and spread kept.
+3. `launch_slope.sh MOUSE...`: the 12 SR/DR fits (seeds 0, 42; GPUs 1–3 only).
+4. `score_neurons.py` (data key `slope`), then `slope_fits.py` (adds the fits to `fits.json`) and `slope_vs_leon.py`
+   (`slope_vs_leon.csv`, per-session r of the three versions of column 2).
