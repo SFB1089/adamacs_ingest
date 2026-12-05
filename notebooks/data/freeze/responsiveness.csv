@@ -1,0 +1,27 @@
+table,staged,missing
+Readout,7884,1718
+Readout read-out 25,579,579
+Readout read-out 26,176,176
+Readout read-out 27,119,119
+Readout read-out 28,561,561
+Readout read-out 29,157,157
+Readout read-out 30,126,126
+Zeta,2437,1168
+Zeta read-out 25,299,299
+Zeta read-out 26,176,176
+Zeta read-out 27,119,119
+Zeta read-out 28,291,291
+Zeta read-out 29,157,157
+Zeta read-out 30,126,126
+DirectionTuning,1618,808
+DirectionTuning read-out 25,0,0
+DirectionTuning read-out 26,0,0
+DirectionTuning read-out 27,0,0
+DirectionTuning read-out 28,540,540
+DirectionTuning read-out 29,147,147
+DirectionTuning read-out 30,121,121
+EventSet,39990,39372
+ScreenTiming,618,57
+ScanQuality,3999,3438
+Quality,3367,2784
+TraceQuality,10101,8352

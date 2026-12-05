@@ -1,0 +1,23 @@
+mouse,kind,sessions,single_run,tracked_single,joint_run,tracked_joint,use
+ROS-1841,images,11,3f383e88b600,273,,,single-stimulus run
+ROS-1841,gratings,11,3eeda6f63852,165,,,single-stimulus run
+ROS-1881,images,11,11ef8832c02f,427,,,single-stimulus run
+ROS-1881,gratings,11,060e044f9a2d,306,,,single-stimulus run
+ROS-1907,images,11,284aa658e0dd,337,,,single-stimulus run
+ROS-1907,gratings,11,7d535b189167,216,,,single-stimulus run
+ROS-1912,images,11,2b70172d0f15,299,,,single-stimulus run
+ROS-1912,gratings,11,78f22ff1ca96,270,,,single-stimulus run
+ROS-1985,images,7,9b9bc899d56a,381,8656650f7f7c,320.0,single-stimulus run
+ROS-1985,gratings,7,4f4ebfda083f,337,8656650f7f7c,288.0,single-stimulus run
+ROS-2209,images,11,45a8304b9569,346,,,single-stimulus run
+ROS-2209,gratings,11,25eaa1619cae,270,,,single-stimulus run
+ROS-2210,images,11,c68acacaeb1f,179,7acb308aa1d5,255.0,joint run
+ROS-2210,gratings,11,90c14a461402,165,7acb308aa1d5,200.0,joint run
+ROS-2328,images,11,d14bb96bc5de,245,4abb037aa87f,100.0,single-stimulus run
+ROS-2328,gratings,11,ec11e89c207c,82,4abb037aa87f,79.0,single-stimulus run
+ROS-2356,images,11,55ee40dce1d9,223,,,single-stimulus run
+ROS-2356,gratings,11,6e344da0b85e,304,,,single-stimulus run
+ROS-2357,images,11,58b8c1cc6640,200,,,single-stimulus run
+ROS-2357,gratings,11,c65487469faa,244,,,single-stimulus run
+ROS-2359,images,11,17350ec26d99,507,,,single-stimulus run
+ROS-2359,gratings,11,f7922bf798d1,237,,,single-stimulus run

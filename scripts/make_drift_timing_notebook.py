@@ -964,7 +964,7 @@ def summary_figure(COH, VAL=None):
         ax.errorbar(range(len(d)), d.latency_median_ms, yerr=[d.latency_median_ms - d.latency_p5_ms, d.latency_p95_ms - d.latency_median_ms],
                     fmt="o", ms=1.8, lw=0.4, color="#009E73", label="photodiode delay (median, 5–95 %)")
         ax.axhline(3 * 1000 / 29.97, color="k", lw=0.5, ls="--", label="3 2P frames (export offset)")
-        ax.set_xlabel(f"{len(d)} image recordings with a photodiode ({', '.join(sorted(d.mouse.unique()))})")
+        ax.set_xlabel(f"{len(d)} recordings with a photodiode (natural images, gratings; {d.mouse.nunique()} mice)")
         ax.set_ylabel("screen after logged onset (ms)"); ax.legend(fontsize=5); ax.set_ylim(0, 200)
     ax.set_title("i  stimulus: logged onset vs screen", loc="left")
     plt.tight_layout(); plt.show()
