@@ -56,7 +56,7 @@ print("constants used by the export:")
 print(f"  ONSET_SOURCE = {ONSET_SOURCE!r}   RESPONSE_OFFSET = {RESPONSE_OFFSET}   BEHAVIOR_OFFSET = {BEHAVIOR_OFFSET}")
 print(f"  camera rule: UNSAVED_TRIGGERS = {UNSAVED_TRIGGERS} +- {UNSAVED_TOLERANCE}   FaceMap run: {FACEMAP_PARAMSET}")
 print(f"  pupil fit: set {PUPIL_SET}   glint: set {GLINT_SET}   running: wheel x {WHEEL_CM_PER_DEG * 360:.2f} cm per turn")
-print(f"  grating read-out: {GRATING_KEY}")
+print(f"  grating window offset: GRATING_OFFSET = {GRATING_OFFSET} frames (Leon's read-out, for reference: {GRATING_KEY})")
 """)
 
 md(r"""
@@ -81,10 +81,11 @@ binning).
 | export | responses | behaviour, pupil, eye | offset |
 |---|---|---|---|
 | natural images | `[on+3, on+3+n)` | `[on+3, on+3+n)`, the same window | +3 2P frames ≈ 0.1 s, the screen delay |
-| gratings | OASIS, read-out 2, `[on, on+n)` | `[on, on+n)` | none (Leon's `get_t_activity`) |
+| gratings | OASIS `[on+3, on+3+n)` | `[on+3, on+3+n)` | +3 2P frames, as natural images (since 2026-12-05; Leon: 0) |
 
-**Open question:** gratings have no +3. Section 4 measures the screen delay where a photodiode exists: it supports
-about 3 frames for natural images; no grating recording has a photodiode, so for gratings it is untested.
+**Gratings get +3 too.** The screen delay is measured with the photodiode only, never chosen by responses or model fits.
+The photodiode trace is in the raw aux `.h5` (`responsiveness.ScreenTiming`), for gratings as well as natural images
+in 6 mice; both are on screen ≈ 3 2P frames after the logged onset (section 4 and `docs/DRIFT_EXPORT_TIMING.md`).
 """)
 
 md(r"""
