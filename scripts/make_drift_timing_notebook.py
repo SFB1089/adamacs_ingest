@@ -291,7 +291,7 @@ def leon_trials(mouse, rec, n_trials):
 def timing_of(mouse, rec, with_pupil=False):
     R = dict(mouse=mouse, scan=rec["scan_id"], date=str(rec["session_datetime"])[:10])
     cur = curation_of(rec); ft = frame_times_2p(rec); tr = image_trials(rec, ft)
-    n = int(tr.off_frame[0] - tr.on_frame[0] + 2); on = tr.on_frame.to_numpy(); t_on = tr.t_on.to_numpy()
+    n, n_leon = WINDOW_FRAMES["images"], leon_n(tr); on = tr.on_frame.to_numpy(); t_on = tr.t_on.to_numpy()   # export n; Leon's n for his files
     seg = face_segment(rec); ck = clocks(seg); me = motion_energy(seg)
     tw, vw = wheel(rec); speed = np.abs(vw)
     pop = population(cur)
@@ -335,9 +335,9 @@ def timing_of(mouse, rec, with_pupil=False):
     L = leon_trials(mouse, rec, len(tr))
     if L is not None:
         for name in ("ours", "leon", ORIGINAL_CLOCK):
-            R[f"leon_energy_r_{name}"] = float(np.corrcoef(L["energy"], _trial_mean(ck[name]["row_t"], me, ft, on, 0, n))[0, 1])
+            R[f"leon_energy_r_{name}"] = float(np.corrcoef(L["energy"], _trial_mean(ck[name]["row_t"], me, ft, on, 0, n_leon))[0, 1])
         for mode in ("ahead", "centred", "behind"):
-            x = np.interp(ft, tw, box(tw, vw, mode) / WHEEL_CM_PER_DEG)[window_index(on, 0, n)].mean(1)
+            x = np.interp(ft, tw, box(tw, vw, mode) / WHEEL_CM_PER_DEG)[window_index(on, 0, n_leon)].mean(1)
             R[f"leon_running_r_{mode}"] = float(np.corrcoef(L["running"], x)[0, 1])
             R[f"leon_running_slope_{mode}"] = float(np.polyfit(x, L["running"], 1)[0])
         # trial shift: our delivered values against Leon's file, shifted by s trials (s > 0: ours later in the index)
@@ -365,7 +365,7 @@ def timing_of(mouse, rec, with_pupil=False):
             r = plr_curve(t_on, lum, ck[clock]["video_t"], size); curves[f"plr_{label}"] = r
             R[f"plr_latency_{label}_s"], R[f"plr_r_{label}"] = peak(TAUS, r, sign=-1)
         if L is not None:
-            R["leon_pupil_r_set4_leonclock"] = float(np.corrcoef(L["pupil"], _trial_mean(ck["leon"]["video_t"], s4, ft, on, 0, n))[0, 1])
+            R["leon_pupil_r_set4_leonclock"] = float(np.corrcoef(L["pupil"], _trial_mean(ck["leon"]["video_t"], s4, ft, on, 0, n_leon))[0, 1])
         # the light response in the delivered trial values: image i's luminance against the pupil change to the next trial
         ours_trials = _trial_mean(ck["ours"]["video_t"], s12i, ft, on, BEHAVIOR_OFFSET, n)
         for label, p_ in (("ours", ours_trials), ("leon_file", None if L is None else L["pupil"])):
@@ -377,7 +377,7 @@ def timing_of(mouse, rec, with_pupil=False):
         if L is not None:
             rs = {s_: trial_shift_r(ours_trials, L["pupil"], s_) for s_ in SHIFTS}
             R["shift_best_pupil"] = int(max(rs, key=rs.get)); R["shift_r0_pupil"] = rs[0]
-    keep = dict(ft=ft, tr=tr, n=n, tw=tw, vw=vw, me=me, ck=ck, pop=pop, P=P, L=L, cur=cur)
+    keep = dict(ft=ft, tr=tr, n=n, n_leon=n_leon, tw=tw, vw=vw, me=me, ck=ck, pop=pop, P=P, L=L, cur=cur)
     return R, curves, keep
 """)
 
@@ -470,7 +470,7 @@ def animal_figure(mouse, ex, rows, curves_all):
     for j, f0 in enumerate(onf):
         ax.axvline(ft[f0] - t0, color="k", lw=0.5)
         ax.add_patch(plt.Rectangle((ft[f0 + BEHAVIOR_OFFSET] - t0, 0.55), ft[f0 + BEHAVIOR_OFFSET + n] - ft[f0 + BEHAVIOR_OFFSET], 0.35, color=COL["ours"], alpha=0.5, lw=0))
-        ax.add_patch(plt.Rectangle((ft[f0] - t0, 0.1), ft[f0 + n] - ft[f0], 0.35, color=COL["leon"], alpha=0.5, lw=0))
+        ax.add_patch(plt.Rectangle((ft[f0] - t0, 0.1), ft[f0 + K["n_leon"]] - ft[f0], 0.35, color=COL["leon"], alpha=0.5, lw=0))
     ax.set_xlim(-0.1, ft[onf[-1] + n + 4] - t0); ax.set_ylim(0, 1); ax.set_yticks([0.27, 0.72]); ax.set_yticklabels(["Leon's\nbehaviour", "export:\nbehaviour =\nresponse"])
     ax.set_xlabel("s from an onset (black lines)"); ax.set_title("b  behaviour windows", loc="left")
     # c: placement
@@ -681,7 +681,7 @@ def stimulus_eventplot(ax, rec, family, export_offset, t_from, span=4.0, title="
         a, b = float(r.onset_s), float(r.offset_s) if r.offset_s is not None else np.nan
         ax.broken_barh([(a - t0, b - a)], (2.7, 0.6), color=SRC_COL[r.onset_source])
     # windows: n = off_frame - on_frame + 2 as the export
-    off_fr = EC.nearest_frame(t_log_off, ft); nwin = int(np.median(off_fr - st.logged_frame.to_numpy() + 2))
+    nwin = WINDOW_FRAMES["images" if family == "natural_images" else "gratings"]   # uniform n (docs/WINDOW_RULES.md)
     for _, r in st[sel].iterrows():
         a = int(r.logged_frame) + export_offset
         if a + nwin < len(ft):

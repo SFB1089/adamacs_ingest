@@ -19,7 +19,7 @@ value (Leon's binning).
 
 ## 2. Trial windows
 
-`n = off_frame − on_frame + 2` 2P frames. `on` = the 2P frame nearest the **logged** onset.
+`n` = fixed window length in 2P frames, the same in every session: natural images 17, gratings 92 (stimulus duration + 2 frames; docs/WINDOW_RULES.md). `on` = the 2P frame nearest the **logged** onset.
 
 | export | responses | behaviour, pupil, eye | offset |
 |---|---|---|---|
